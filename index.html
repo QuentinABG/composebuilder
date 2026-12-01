@@ -759,6 +759,7 @@
 #xp .xp-alert { text-align: left; border-radius: 12px; padding: 11px 14px; font-size: 13px; margin: 8px 0; line-height: 1.5; }
 #xp .xp-alert.err { background: rgba(229,72,77,.12); color: #FF9B9E; }
 #xp .xp-alert.warn { background: rgba(217,119,6,.14); color: #F7C27A; }
+#xp .xp-alert.info { background: rgba(56,139,253,.12); color: #9CC7FF; }
 #xp .xp-alert.ok { background: rgba(46,160,67,.14); color: #7EE2A0; }
 #xp .xp-empty { color: var(--xp-mute); font-size: 14px; padding: 18px; }
 
@@ -1966,6 +1967,25 @@ const APPS = [
   desc:"Visualiseur de logs Docker en temps réel dans le navigateur. Ultra léger, aucune configuration.",
   doc:'https://dozzle.dev/',
   fields:[ { k:'webport', label:'Port de l\'interface web', type:'number', def:8889 } ]
+},
+{
+  id:'docker-socket-proxy', name:'Docker Socket Proxy', cat:'docker',
+  image:'tecnativa/docker-socket-proxy:lts',
+  // Aucun port publié : les autres conteneurs l'appellent sur le réseau Docker
+  // (DOCKER_HOST=tcp://docker-socket-proxy:2375). Ne jamais l'exposer au réseau.
+  extraVols:['/var/run/docker.sock:/var/run/docker.sock:ro'],
+  desc:"Filtre devant le socket Docker : tes apps (Homepage, Dozzle, WUD, Watchtower…) interrogent ce proxy au lieu d'avoir le socket en direct, et n'accèdent qu'aux parties de l'API que tu autorises. Lecture seule par défaut.",
+  doc:'https://github.com/Tecnativa/docker-socket-proxy',
+  fields:[
+    { k:'containers', label:'Conteneurs (CONTAINERS)', type:'check', def:true, help:"Liste et état des conteneurs. Nécessaire pour la plupart des tableaux de bord et des outils de supervision." },
+    { k:'images', label:'Images (IMAGES)', type:'check', def:false, help:"Nécessaire pour les outils de mise à jour (WUD, Watchtower)." },
+    { k:'networks', label:'Réseaux (NETWORKS)', type:'check', def:false },
+    { k:'volumes', label:'Volumes (VOLUMES)', type:'check', def:false },
+    { k:'info', label:'Infos du démon (INFO)', type:'check', def:false, help:"Version, nombre de conteneurs, ressources de l'hôte." },
+    { k:'restarts', label:'Autoriser les redémarrages (ALLOW_RESTARTS)', type:'check', def:false, help:"Permet d'arrêter et de relancer des conteneurs depuis une app." },
+    { k:'post', label:'Écriture (POST)', type:'check', def:false, help:"Critique : sans lui, l'API est en lecture seule. À n'activer que si une app doit modifier des conteneurs (Watchtower par exemple)." },
+    { k:'privileged', label:'Mode privilégié', type:'check', def:true, help:"Recommandé par le projet : sous SELinux ou AppArmor, l'accès au socket est sinon bloqué." }
+  ]
 },
 {
   id:'watchtower', name:'Watchtower', cat:'docker',
@@ -4519,7 +4539,7 @@ const SUBS = {
   portainer:'Gestion de conteneurs', dockge:'Gestion de conteneurs',
   arcane:'Gestion de conteneurs', dockhand:'Gestion de conteneurs',
   komodo:'Gestion de conteneurs',
-  dozzle:'Journaux', watchtower:'Mises à jour', wud:'Mises à jour',
+  dozzle:'Journaux', 'docker-socket-proxy':'Accès au socket', watchtower:'Mises à jour', wud:'Mises à jour',
 
   /* data - bases de données */
   postgres:'Base SQL', mariadb:'Base SQL', 
@@ -5467,6 +5487,10 @@ en: {
   'gen.k.and': ' and ',
   'gen.k.nothingLeft': '   # nothing should be left',
   'gen.k.lateLeft': '   # only these may remain: ',
+  'nt.dsp.0': '<strong>Docker Socket Proxy:</strong> ',
+  'nt.dsp.1': 'going through the proxy: ',
+  'nt.dsp.2': 'Sections opened for them: ',
+  'nt.dsp.3': 'Keeping the direct socket, because they must create or change containers, or cannot use a proxy: ',
   'gen.k.lateLeft2': ' (to fill after the first start)',
   'nt.lateKeys': '<strong>Keys to fill after the first start</strong>: ',
   'nt.lateKeys2': ' Then <code>docker compose up -d</code>.',
@@ -6581,6 +6605,7 @@ en: {
   "app.homarr.desc": "A more visual dashboard than Homepage, fully configurable with the mouse.",
   "app.uptimekuma.desc": "Uptime monitoring with notifications, ideal cross-checking NAS and VPS. v2 migrates a v1 database on first start: back up /app/data first.",
   "app.portainer.desc": "Web interface for managing Docker: logs, containers, volumes, networks. Handy for debugging without the command line.",
+  "app.docker-socket-proxy.desc": "A filter in front of the Docker socket: your apps (Homepage, Dozzle, WUD, Watchtower…) query this proxy instead of getting the socket directly, and only reach the API sections you allow. Read-only by default.",
   "app.dozzle.desc": "Real-time Docker log viewer in the browser. Ultra light, no configuration.",
   "app.watchtower.desc": "Automatically updates your containers on a schedule. Maintained fork of Watchtower (the original has been archived since December 2025), same settings. To only be notified without applying anything: What's Up Docker.",
   "app.threadfin.desc": "M3U and EPG proxy for IPTV streams. Filters and reorders your channels, then exposes them to Jellyfin, Plex or Emby as a regular TV tuner.",
@@ -6865,7 +6890,7 @@ function defaultsFor(app){
 /* Logos des apps : collection open source dashboard-icons (homarr-labs), chargée via jsDelivr.
    Sans icône connue, ou si le chargement échoue (hors ligne), une pastille avec l'initiale prend le relais. */
 const APP_ICON_SAME = 'gluetun qbittorrent sabnzbd nzbget transmission cross-seed qui prowlarr jackett flaresolverr bitmagnet sonarr radarr bazarr jellyfin plex emby recyclarr profilarr owncast peertube invidious gerbera stash trailarr autobrr tdarr notifiarr komga kavita kapowarr suwayomi stump audiobookshelf lazylibrarian chaptarr lidarr navidrome slskd podfetch funkwhale wizarr homepage homarr portainer dozzle watchtower threadfin tunarr dispatcharr metube pinchflat immich paperless seafile nextcloud copyparty filestash syncthing pairdrop cloudreve zipline convertx rclone duplicati urbackup zerobyte backrest technitium tailscale headscale netbird termix guacamole netalertx speedtest-tracker upsnap vaultwarden 2fauth authelia authentik crowdsec komodo dockge arcane traefik caddy zoraxy bunkerweb pangolin immich-public-proxy homebridge go2rtc shinobi viseron n8n kutt shlink chhoto-url teamspeak mumble postgres mariadb redis valkey glance homer linkstack tautulli jellystat yamtrack watcharr kometa whisparr scrutiny beszel ollama open-webui romm apprise ntfy maintainerr photoprism photoview lychee searxng frigate mosquitto zigbee2mqtt karakeep linkding linkwarden shaarli readeck memos cyberchef it-tools libretranslate onlyoffice grist wallos kanboard donetick trilium silverbullet bookstack forgejo adminer netdata prometheus grafana stirling-pdf docuseal papra unbound'.split(' ');
-const APP_ICON_MAP = {"vaultwarden":"vaultwarden-light","calibreweb":"calibre-web","uptimekuma":"uptime-kuma","obsidian-livesync":"obsidian","adguardhome":"adguard-home","pihole":"pi-hole","nginxproxymanager":"nginx-proxy-manager","homeassistant":"home-assistant","teamspeak6":"teamspeak","pelican":"pelican-panel","actual":"actual-budget","npmplus":"nginx-proxy-manager","mylar3":"mylar","newt":"pangolin","samba":"samba-server","swag":"linuxserver-io","pelican-wings":"pelican-panel","tubearchivist":"tube-archivist","ente":"ente-photos","wg-easy":"wireguard","cloudflared":"cloudflare-zero-trust"};
+const APP_ICON_MAP = {"docker-socket-proxy":"docker","vaultwarden":"vaultwarden-light","calibreweb":"calibre-web","uptimekuma":"uptime-kuma","obsidian-livesync":"obsidian","adguardhome":"adguard-home","pihole":"pi-hole","nginxproxymanager":"nginx-proxy-manager","homeassistant":"home-assistant","teamspeak6":"teamspeak","pelican":"pelican-panel","actual":"actual-budget","npmplus":"nginx-proxy-manager","mylar3":"mylar","newt":"pangolin","samba":"samba-server","swag":"linuxserver-io","pelican-wings":"pelican-panel","tubearchivist":"tube-archivist","ente":"ente-photos","wg-easy":"wireguard","cloudflared":"cloudflare-zero-trust"};
 // Complément : collection selfh.st/icons, pour les apps absentes de dashboard-icons.
 const APP_ICON_SELFHST = {"seerr":"seerr","cleanuparr":"cleanuparr","byparr":"byparr","unpackerr":"unpackerr","janitorr":"janitorr","audiobookrequest":"audiobookrequest","shelfarr":"shelfarr","soularr":"soularr","arr-dashboard":"arr-dashboard","opencloud":"opencloud","sync-in":"sync-in","yopass":"yopass","databasus":"databasus","aliasvault":"aliasvault","dockhand":"dockhand","domainlocker":"domain-locker","guardian":"guardian-plex","shelfmark":"shelfmark","droppedneedle":"droppedneedle","sonobarr":"sonobarr","localai":"localai","languagetool":"languagetool","isponsorblocktv":"sponsorblock"};
 function appIconFb(app){ return '<span class="app-ico app-ico-fb" aria-hidden="true">' + escHtml(String(app.name || '?').charAt(0).toUpperCase()) + '</span>'; }
@@ -6956,7 +6981,7 @@ const GH_REPOS = {
   apprise:'caronc/apprise',
   romm:'rommapp/romm', pelican:'pelican/panel', 
   ollama:'ollama/ollama', 'open-webui':'open-webui/open-webui', localai:'mudler/LocalAI', vane:'ItzCrazyKns/Vane',
-  searxng:'searxng/searxng', dozzle:'amir20/dozzle', watchtower:'containrrr/watchtower',
+  searxng:'searxng/searxng', dozzle:'amir20/dozzle', watchtower:'nicholas-fedor/watchtower', 'docker-socket-proxy':'Tecnativa/docker-socket-proxy',
   portainer:'portainer/portainer', komodo:'moghtech/komodo', redis:'redis/redis',
   valkey:'valkey-io/valkey', homepage:'gethomepage/homepage',
   homarr:'homarr-labs/homarr', 
@@ -6987,7 +7012,7 @@ function repoOf(app){
 }
 /* Étoiles relevées le 24/10/2026 : affichage immédiat, identique dans tous les navigateurs,
    sans requête. Avec un jeton GitHub, les valeurs sont rafraîchies en direct. */
-const STAR_SNAPSHOT = {"nicholas-fedor/watchtower":4929,"AdguardTeam/AdGuardHome":37670,"AlexxIT/go2rtc":14476,"C4illin/ConvertX":19201,"AnalogJ/scrutiny":8362,"BookStackApp/BookStack":19093,"Casvt/Kapowarr":1104,"Bubka/2FAuth":4191,"9001/copyparty":47116,"Chocobozzz/PeerTube":15363,"Dispatcharr/Dispatcharr":4377,"Cleanuparr/Cleanuparr":2673,"CyferShepard/Jellystat":2503,"Dictionarry-Hub/profilarr":2736,"Dodelidoo-Labs/sonobarr":384,"DroppedNeedle/DroppedNeedle":1502,"Erikvl87/docker-languagetool":728,"Finsys/dockhand":6862,"FlareSolverr/FlareSolverr":16022,"HaveAGitGat/Tdarr":4367,"FuzzyGrim/Yamtrack":3727,"ItzCrazyKns/Vane":37698,"HydroshieldMKII/Guardian":174,"Jackett/Jackett":16253,"Kareadita/Kavita":11922,"Koenkk/zigbee2mqtt":15755,"LinkStackOrg/LinkStack":3918,"JeremiahM37/librarr":293,"Lidarr/Lidarr":5765,"Kha-kis/arr-dashboard":318,"Kometa-Team/Kometa":3459,"LibreTranslate/LibreTranslate":17169,"Lissy93/domain-locker":1551,"LycheeOrg/Lychee":4312,"ManiMatter/decluttarr":899,"MatthewVance/unbound-docker":736,"NginxProxyManager/nginx-proxy-manager":34521,"MariaDB/server":8442,"ONLYOFFICE/Docker-DocumentServer":2496,"Notifiarr/notifiarr":944,"Radarr/Radarr":14640,"Prowlarr/Prowlarr":7430,"Pedro-Revez-Silva/shelfarr":380,"Schaka/janitorr":761,"SinTan1729/chhoto-url":992,"SamTV12345/PodFetch":518,"Sonarr/Sonarr":17409,"ServerContainers/samba":679,"Stirling-Tools/Stirling-PDF":94885,"Suwayomi/Suwayomi-Server":7932,"Tautulli/Tautulli":6616,"Sync-in/server":1943,"TechnitiumSoftware/DnsServer":10207,"Termix-SSH/Termix":15653,"ThePhaseless/Byparr":2034,"Threadfin/Threadfin":1751,"TriliumNext/Trilium":38536,"Unpackerr/unpackerr":1501,"Whisparr/Whisparr":1101,"ZoeyVid/NPMplus":2409,"advplyr/audiobookshelf":14765,"alangrainger/immich-public-proxy":2387,"aetaric/checkrr":587,"actualbudget/actual":29722,"alexjustesen/speedtest-tracker":6031,"alexta69/metube":15089,"aliasvault/aliasvault":3314,"amir20/dozzle":14722,"apache/guacamole-client":1742,"autobrr/autobrr":3172,"bastienwirtz/homer":11680,"autobrr/qui":4706,"authelia/authelia":29396,"binwiederhier/ntfy":35034,"bitmagnet-io/bitmagnet":4428,"blakeblackshear/frigate":36883,"bunkerity/bunkerweb":11108,"caddyserver/caddy":78356,"chrisbenincasa/tunarr":2667,"calibrain/shelfmark":4062,"caronc/apprise":17647,"cloudreve/cloudreve":28875,"cloudflare/cloudflared":16233,"crocodilestick/Calibre-Web-Automated":6484,"cross-seed/cross-seed":1575,"dani-garcia/vaultwarden":69595,"crowdsecurity/crowdsec":15287,"containrrr/watchtower":24607,"diced/zipline":3467,"databasus/databasus":9177,"dmunozv04/iSponsorBlockTV":6510,"donetick/donetick":2671,"duplicati/duplicati":15164,"docusealco/docuseal":18781,"ente/ente":29568,"eclipse-mosquitto/mosquitto":11291,"ellite/Wallos":8736,"fosrl/newt":919,"fosrl/pangolin":23201,"gchq/CyberChef":36197,"gerbera/gerbera":1397,"garethgeorge/backrest":7724,"germondai/trawl":1057,"getwud/wud":4070,"glanceapp/glance":37666,"goauthentik/authentik":26081,"gethomepage/homepage":33334,"homarr-labs/homarr":5195,"gotson/komga":6779,"henrygd/beszel":26504,"gristlabs/grist-core":11993,"haiwen/seafile":15378,"grafana/grafana":77477,"home-assistant/core":91702,"homebridge/homebridge":25529,"immich-app/immich":117102,"iv-org/invidious":25632,"jhaals/yopass":3201,"jellyfin/jellyfin":58516,"kanboard/kanboard":9929,"juanfont/headscale":44971,"Maintainerr/Maintainerr":2357,"jokob-sk/NetAlertX":7322,"karakeep-app/karakeep":29955,"kieraneglin/pinchflat":5418,"linkwarden/linkwarden":20202,"louislam/uptime-kuma":92859,"linuxserver/docker-swag":3748,"louislam/dockge":24677,"markbeep/AudioBookRequest":719,"mickael-kerjean/filestash":14824,"moghtech/komodo":12805,"morpheus65535/bazarr":4380,"mrusse/soularr":1001,"mudler/LocalAI":49923,"mumble-voip/mumble":8364,"mylar3/mylar3":1462,"nandyalu/trailarr":478,"n8n-io/n8n":208496,"navidrome/navidrome":24341,"netbirdio/netbird":30186,"netdata/netdata":81117,"nicotsx/zerobyte":7069,"nextcloud/server":37277,"ollama/ollama":184640,"getarcaneapp/arcane":8055,"nzbgetcom/nzbget":775,"open-webui/open-webui":156649,"opencloud-eu/opencloud":6218,"owncast/owncast":11624,"paperless-ngx/paperless-ngx":47062,"p-hueber/prefetcharr":282,"papra-hq/papra":5592,"qdm12/gluetun":15871,"pelican/panel":2406,"pelican/wings":324,"photoprism/photoprism":40352,"photoview/photoview":6558,"pi-hole/pi-hole":61431,"postgres/postgres":22541,"prometheus/prometheus":66735,"portainer/portainer":38707,"qbittorrent/qBittorrent":41087,"recyclarr/recyclarr":2140,"rclone/rclone":60509,"roflcoopter/viseron":3659,"redis/redis":77079,"sabnzbd/sabnzbd":3155,"schlagmichdoch/PairDrop":11670,"sbondCo/Watcharr":1547,"rommapp/romm":14022,"searxng/searxng":38805,"seerr-team/seerr":13014,"seriousm4x/UpSnap":6378,"shaarli/Shaarli":3911,"shlinkio/shlink":5365,"silverbulletmd/silverbullet":6380,"sharevb/it-tools":1746,"sist2app/sist2":1328,"sissbruecker/linkding":11337,"slskd/slskd":4182,"stumpapp/stump":2758,"stashapp/stash":13271,"teamspeak/teamspeak6-server":1920,"traefik/traefik":65347,"thedevs-network/kutt":11166,"tobychui/zoraxy":5544,"tailscale/tailscale":38029,"syncthing/syncthing":89700,"transmission/transmission":15343,"tubearchivist/tubearchivist":8541,"uroni/urbackup_backend":943,"usememos/memos":64040,"vrana/adminer":7928,"valkey-io/valkey":27505,"vrtmrz/obsidian-livesync":12792,"wg-easy/wg-easy":27251,"wizarrrr/wizarr":3243,"yusing/godoxy":4165};
+const STAR_SNAPSHOT = {"Tecnativa/docker-socket-proxy":2923,"nicholas-fedor/watchtower":4929,"AdguardTeam/AdGuardHome":37670,"AlexxIT/go2rtc":14476,"C4illin/ConvertX":19201,"AnalogJ/scrutiny":8362,"BookStackApp/BookStack":19093,"Casvt/Kapowarr":1104,"Bubka/2FAuth":4191,"9001/copyparty":47116,"Chocobozzz/PeerTube":15363,"Dispatcharr/Dispatcharr":4377,"Cleanuparr/Cleanuparr":2673,"CyferShepard/Jellystat":2503,"Dictionarry-Hub/profilarr":2736,"Dodelidoo-Labs/sonobarr":384,"DroppedNeedle/DroppedNeedle":1502,"Erikvl87/docker-languagetool":728,"Finsys/dockhand":6862,"FlareSolverr/FlareSolverr":16022,"HaveAGitGat/Tdarr":4367,"FuzzyGrim/Yamtrack":3727,"ItzCrazyKns/Vane":37698,"HydroshieldMKII/Guardian":174,"Jackett/Jackett":16253,"Kareadita/Kavita":11922,"Koenkk/zigbee2mqtt":15755,"LinkStackOrg/LinkStack":3918,"JeremiahM37/librarr":293,"Lidarr/Lidarr":5765,"Kha-kis/arr-dashboard":318,"Kometa-Team/Kometa":3459,"LibreTranslate/LibreTranslate":17169,"Lissy93/domain-locker":1551,"LycheeOrg/Lychee":4312,"ManiMatter/decluttarr":899,"MatthewVance/unbound-docker":736,"NginxProxyManager/nginx-proxy-manager":34521,"MariaDB/server":8442,"ONLYOFFICE/Docker-DocumentServer":2496,"Notifiarr/notifiarr":944,"Radarr/Radarr":14640,"Prowlarr/Prowlarr":7430,"Pedro-Revez-Silva/shelfarr":380,"Schaka/janitorr":761,"SinTan1729/chhoto-url":992,"SamTV12345/PodFetch":518,"Sonarr/Sonarr":17409,"ServerContainers/samba":679,"Stirling-Tools/Stirling-PDF":94885,"Suwayomi/Suwayomi-Server":7932,"Tautulli/Tautulli":6616,"Sync-in/server":1943,"TechnitiumSoftware/DnsServer":10207,"Termix-SSH/Termix":15653,"ThePhaseless/Byparr":2034,"Threadfin/Threadfin":1751,"TriliumNext/Trilium":38536,"Unpackerr/unpackerr":1501,"Whisparr/Whisparr":1101,"ZoeyVid/NPMplus":2409,"advplyr/audiobookshelf":14765,"alangrainger/immich-public-proxy":2387,"aetaric/checkrr":587,"actualbudget/actual":29722,"alexjustesen/speedtest-tracker":6031,"alexta69/metube":15089,"aliasvault/aliasvault":3314,"amir20/dozzle":14722,"apache/guacamole-client":1742,"autobrr/autobrr":3172,"bastienwirtz/homer":11680,"autobrr/qui":4706,"authelia/authelia":29396,"binwiederhier/ntfy":35034,"bitmagnet-io/bitmagnet":4428,"blakeblackshear/frigate":36883,"bunkerity/bunkerweb":11108,"caddyserver/caddy":78356,"chrisbenincasa/tunarr":2667,"calibrain/shelfmark":4062,"caronc/apprise":17647,"cloudreve/cloudreve":28875,"cloudflare/cloudflared":16233,"crocodilestick/Calibre-Web-Automated":6484,"cross-seed/cross-seed":1575,"dani-garcia/vaultwarden":69595,"crowdsecurity/crowdsec":15287,"containrrr/watchtower":24607,"diced/zipline":3467,"databasus/databasus":9177,"dmunozv04/iSponsorBlockTV":6510,"donetick/donetick":2671,"duplicati/duplicati":15164,"docusealco/docuseal":18781,"ente/ente":29568,"eclipse-mosquitto/mosquitto":11291,"ellite/Wallos":8736,"fosrl/newt":919,"fosrl/pangolin":23201,"gchq/CyberChef":36197,"gerbera/gerbera":1397,"garethgeorge/backrest":7724,"germondai/trawl":1057,"getwud/wud":4070,"glanceapp/glance":37666,"goauthentik/authentik":26081,"gethomepage/homepage":33334,"homarr-labs/homarr":5195,"gotson/komga":6779,"henrygd/beszel":26504,"gristlabs/grist-core":11993,"haiwen/seafile":15378,"grafana/grafana":77477,"home-assistant/core":91702,"homebridge/homebridge":25529,"immich-app/immich":117102,"iv-org/invidious":25632,"jhaals/yopass":3201,"jellyfin/jellyfin":58516,"kanboard/kanboard":9929,"juanfont/headscale":44971,"Maintainerr/Maintainerr":2357,"jokob-sk/NetAlertX":7322,"karakeep-app/karakeep":29955,"kieraneglin/pinchflat":5418,"linkwarden/linkwarden":20202,"louislam/uptime-kuma":92859,"linuxserver/docker-swag":3748,"louislam/dockge":24677,"markbeep/AudioBookRequest":719,"mickael-kerjean/filestash":14824,"moghtech/komodo":12805,"morpheus65535/bazarr":4380,"mrusse/soularr":1001,"mudler/LocalAI":49923,"mumble-voip/mumble":8364,"mylar3/mylar3":1462,"nandyalu/trailarr":478,"n8n-io/n8n":208496,"navidrome/navidrome":24341,"netbirdio/netbird":30186,"netdata/netdata":81117,"nicotsx/zerobyte":7069,"nextcloud/server":37277,"ollama/ollama":184640,"getarcaneapp/arcane":8055,"nzbgetcom/nzbget":775,"open-webui/open-webui":156649,"opencloud-eu/opencloud":6218,"owncast/owncast":11624,"paperless-ngx/paperless-ngx":47062,"p-hueber/prefetcharr":282,"papra-hq/papra":5592,"qdm12/gluetun":15871,"pelican/panel":2406,"pelican/wings":324,"photoprism/photoprism":40352,"photoview/photoview":6558,"pi-hole/pi-hole":61431,"postgres/postgres":22541,"prometheus/prometheus":66735,"portainer/portainer":38707,"qbittorrent/qBittorrent":41087,"recyclarr/recyclarr":2140,"rclone/rclone":60509,"roflcoopter/viseron":3659,"redis/redis":77079,"sabnzbd/sabnzbd":3155,"schlagmichdoch/PairDrop":11670,"sbondCo/Watcharr":1547,"rommapp/romm":14022,"searxng/searxng":38805,"seerr-team/seerr":13014,"seriousm4x/UpSnap":6378,"shaarli/Shaarli":3911,"shlinkio/shlink":5365,"silverbulletmd/silverbullet":6380,"sharevb/it-tools":1746,"sist2app/sist2":1328,"sissbruecker/linkding":11337,"slskd/slskd":4182,"stumpapp/stump":2758,"stashapp/stash":13271,"teamspeak/teamspeak6-server":1920,"traefik/traefik":65347,"thedevs-network/kutt":11166,"tobychui/zoraxy":5544,"tailscale/tailscale":38029,"syncthing/syncthing":89700,"transmission/transmission":15343,"tubearchivist/tubearchivist":8541,"uroni/urbackup_backend":943,"usememos/memos":64040,"vrana/adminer":7928,"valkey-io/valkey":27505,"vrtmrz/obsidian-livesync":12792,"wg-easy/wg-easy":27251,"wizarrrr/wizarr":3243,"yusing/godoxy":4165};
 const STAR_TTL = 7 * 864e5;       // valeur valide gardée 7 jours
 const STAR_MISS_TTL = 6 * 36e5;   // "sans données" (404/typo) : réessai après 6 h
 let starCache = {};
@@ -8760,6 +8785,43 @@ const OS_PATHS = {
   synology:{ stack:'/volume1/docker/mediastack', config:'/volume1/docker/appdata', data:'/volume1/data', puid:'1026', pgid:'100', umask:'002' },
   unraid:  { stack:'/mnt/user/appdata/mediastack', config:'/mnt/user/appdata', data:'/mnt/user/data', puid:'99', pgid:'100', umask:'000' }
 };
+/* Docker Socket Proxy : apps qui, s'il est sélectionné, l'interrogent au lieu de
+   monter le socket. Uniquement celles qui lisent l'API : les gestionnaires qui
+   créent ou modifient des conteneurs (Portainer, Dockge, Komodo, Arcane,
+   Watchtower…) gardent le socket direct, sinon il faudrait ouvrir l'écriture
+   (POST) à toutes les apps. Besoins tirés de la doc de chaque projet. */
+const DSP_HOST = 'tcp://docker-socket-proxy:2375';
+const DSP_USERS = {
+  dozzle:   { need: ['containers', 'info'], env: ['DOCKER_HOST=' + DSP_HOST] },
+  wud:      { need: ['containers', 'images'], env: ['WUD_WATCHER_LOCAL_HOST=docker-socket-proxy', 'WUD_WATCHER_LOCAL_PORT=2375'] },
+  netdata:  { need: ['containers'], env: ['DOCKER_HOST=' + DSP_HOST], replace: 'DOCKER_HOST=' },
+  traefik:  { need: ['containers'], env: ['TRAEFIK_PROVIDERS_DOCKER_ENDPOINT=' + DSP_HOST] },
+  newt:     { need: ['containers', 'networks'], when: c => c.docksock, env: ['DOCKER_SOCKET=' + DSP_HOST], replace: 'DOCKER_SOCKET=' },
+  homepage: { need: ['containers'], when: c => c.docksock !== false, env: [] }   // docker.yaml écrit par le script
+};
+const DSP_LABEL = { containers: 'CONTAINERS', images: 'IMAGES', networks: 'NETWORKS', info: 'INFO' };
+function dspUser(id, cfg){
+  const s = state.sel || {};
+  if (!s['docker-socket-proxy'] || !DSP_USERS[id] || !s[id]) return null;
+  const u = DSP_USERS[id];
+  return (!u.when || u.when(cfg || s[id])) ? u : null;
+}
+/* Sections ouvertes automatiquement pour les apps branchées sur le proxy. */
+function dspNeeds(){
+  const out = {};
+  Object.keys(DSP_USERS).forEach(id => { const u = dspUser(id); if (u) u.need.forEach(k => { (out[k] = out[k] || []).push((byId(id) || {}).name || id); }); });
+  return out;
+}
+function dspNotice(){
+  if (!state.sel['docker-socket-proxy']) return '';
+    const via = Object.keys(DSP_USERS).filter(id => dspUser(id)).map(id => byId(id).name);
+    const direct = ['portainer','dockge','komodo','dockhand','arcane','watchtower','zoraxy','pelican-wings','glance','beszel'].filter(id => state.sel[id] && (id !== 'zoraxy' || state.sel[id].docksock) && (id !== 'glance' || state.sel[id].docksock !== false)).map(id => byId(id).name);
+    const need = dspNeeds(), opened = Object.keys(need).map(k => DSP_LABEL[k] + ' (' + need[k].join(', ') + ')');
+    return (via.length || direct.length) ? tf('nt.dsp.0', '<strong>Docker Socket Proxy :</strong> ')
+      + (via.length ? tf('nt.dsp.1', 'passent par le proxy : ') + via.join(', ') + '. ' : '')
+      + (opened.length ? tf('nt.dsp.2', 'Sections ouvertes pour elles : ') + opened.join(' · ') + '. ' : '')
+      + (direct.length ? tf('nt.dsp.3', 'Gardent le socket en direct, car elles doivent créer ou modifier des conteneurs, ou ne savent pas passer par un proxy : ') + direct.join(', ') + '.' : '') : '';
+}
 function osPaths(os){ return OS_PATHS[os === undefined ? state.os : os] || OS_PATHS.debian; }
 /* Dossier de la pile : le même pour les commandes, le script et le guide. */
 function stackDir(){
@@ -9818,6 +9880,10 @@ function buildService(app, cfg, g, routed){
   if (app.id === 'audiobookshelf') { env.push('AUDIOBOOKSHELF_UID=${PUID}'); env.push('AUDIOBOOKSHELF_GID=${PGID}'); }
   if (app.id === 'calibreweb' && cfg.hardcover) env.push('HARDCOVER_TOKEN=${HARDCOVER_TOKEN}');
   if (app.id === 'shelfmark') env.push('INGEST_DIR=' + (state.sel.calibreweb ? '/data/media/books/cwa-ingest' : '/data/media/books'));
+  if (app.id === 'docker-socket-proxy') {
+    [['containers','CONTAINERS'],['images','IMAGES'],['networks','NETWORKS'],['volumes','VOLUMES'],['info','INFO'],['restarts','ALLOW_RESTARTS'],['post','POST']]
+      .forEach(([k, v]) => { const need = dspNeeds(); env.push(v + '=' + (cfg[k] || need[k] ? '1' : '0')); });
+  }
   if (app.id === 'watchtower') {
     env.push('WATCHTOWER_SCHEDULE=' + (cfg.schedule || '0 0 4 * * *'));
     if (cfg.cleanup) env.push('WATCHTOWER_CLEANUP=true');
@@ -10588,6 +10654,11 @@ function buildService(app, cfg, g, routed){
     env.push('SECURITY_ENABLELOGIN=' + (cfg.login ? 'true' : 'false'));
   }
 
+  const dspU = dspUser(app.id, cfg);
+  if (dspU) {
+    if (dspU.replace) for (let k = env.length - 1; k >= 0; k--) if (env[k].indexOf(dspU.replace) === 0) env.splice(k, 1);
+    dspU.env.forEach(e => env.push(e));
+  }
   if (env.length) {
     R('    environment:');
     env.forEach(e => R('      - ' + e));
@@ -10650,6 +10721,7 @@ function buildService(app, cfg, g, routed){
   if (app.id === 'immich') { vols.push('${DATA_ROOT}/photos:/data'); vols.push('/etc/localtime:/etc/localtime:ro'); }
   if (app.id === 'photoview') vols.push('${DATA_ROOT}/photos:/photos:ro');
   (app.extraVols || []).forEach(v => vols.push(v));
+  if (dspU) for (let k = vols.length - 1; k >= 0; k--) if (/docker\.sock/.test(vols[k])) vols.splice(k, 1);
 
   if (vols.length) {
     R('    volumes:');
@@ -11004,6 +11076,8 @@ function build(){
       notices.push(['err', tf('nt.customIncomplete.0', '<strong>Configuration « custom » incomplète.</strong> Ce mode exige la clé publique du serveur et le point de terminaison. Importe ton fichier <code>.conf</code>, ils y figurent dans la section <code>[Peer]</code>.')]);
     }
   }
+  { const dn = dspNotice(); if (dn) notices.push(['info', dn]); }
+
   (window.__portMoves || []).filter(x => state.sel[x.id] && Number(state.sel[x.id][x.k]) === Number(x.to)).forEach(x => {
     notices.push(['info', tf('nt.portMoved.0', '<strong>Port déplacé automatiquement :</strong> ') + byId(x.id).name + ' ' + x.from + ' → ' + x.to + tf('nt.portMoved.1', ' (conflit avec une autre app). Modifiable dans sa fiche.')]);
   });
@@ -12000,6 +12074,11 @@ function build(){
       sc += (sc ? '\n' : '') + 'sudo mkdir -p ' + g.config + '/donetick/config\n';
       sc += 'sudo wget -qO ' + dtf + ' https://raw.githubusercontent.com/donetick/donetick/main/config/selfhosted.yaml\n';
       sc += "sudo sed -i 's|change_this_to_a_secure_random_string_32_characters_long|" + (state.sel.donetick.jwtsecret || genSecret('hex32')).replace(/[^A-Za-z0-9]/g, '') + "|' " + dtf + '\n';
+    }
+    if (dspUser('homepage')) {
+      // Homepage lit son accès Docker dans docker.yaml : on le pointe sur le proxy.
+      sc += (sc ? '\n' : '') + 'sudo mkdir -p ' + g.config + '/homepage\n';
+      sc += "cat <<'CONF' | sudo tee " + g.config + "/homepage/docker.yaml >/dev/null\nmy-docker:\n  host: docker-socket-proxy\n  port: 2375\nCONF\n";
     }
     if (state.sel.janitorr) {
       sc += (sc ? '\n' : '') + 'sudo mkdir -p ' + g.config + '/janitorr/logs\n';
@@ -13016,6 +13095,7 @@ if (ghToken) prefetchAllStars();
       if (keys && /clés|keys/i.test(n.textContent)) return;
       h += '<div class="xp-alert ' + (n.classList.contains('err') ? 'err' : 'warn') + '">' + n.innerHTML + '</div>';
     });
+    { const dn = dspNotice(); if (dn) h += '<div class="xp-alert info">' + dn + '</div>'; }
     if (!keys && !document.querySelector('#notices > .notice.err')) h += '<div class="xp-alert ok">' + L('Tout est cohérent : tu peux télécharger.', 'Everything is consistent: you can download.') + '</div>';
     h += '<div class="xp-next"><button type="button" class="xp-btn dark" id="xpDl">' + L('Télécharger mes 3 fichiers', 'Download my 3 files') + '</button>'
       + '<button type="button" class="xp-btn ok" data-go="guide">' + L('Guide d\'installation', 'Installation guide') + '</button></div>';
