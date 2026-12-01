@@ -708,6 +708,7 @@
 #xp .xp-form { width: min(980px, 100%); display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 #xp .xp-field { background: var(--xp-card); border: 1px solid var(--xp-line); border-radius: 16px; padding: 14px 16px; }
 #xp .xp-field.wide { grid-column: span 2; }
+#xp .xp-field.full { grid-column: 1 / -1 !important; }
 #xp .xp-privacy { position: relative; z-index: 3; max-width: 640px; margin: 22px auto 0; text-align: center; font-size: 12px; line-height: 1.55; color: var(--xp-mute); }
 #xp .xp-privacy b { color: var(--xp-ink); font-weight: 600; }
 #xp .xp-wipe { border: 0; background: none; padding: 0; color: #F87171; font: inherit; text-decoration: underline; cursor: pointer; }
@@ -1015,6 +1016,8 @@
         <div class="field">
           <label class="fl" for="g_lan" data-i18n="set.lan">Sous-réseau local (LAN)</label>
           <input type="text" id="g_lan" value="192.168.1.0/24" />
+          <input type="hidden" id="g_host" value="" />
+          <input type="hidden" id="g_stack" value="" />
           <div class="help" data-i18n="set.lanHelp">Utilisé par Gluetun pour autoriser l'accès depuis ton réseau malgré le kill switch.</div>
         </div>
         <label class="chk" style="margin-top:2px"><input type="checkbox" id="g_extnet" />
@@ -1159,7 +1162,8 @@ const APPS = [
     { k:'wgmtu', proto:'wireguard', label:'MTU', type:'number', def:'', help:'Laisser vide sauf si ton .conf en précise un.' },
     { k:'ovpnuser', proto:'openvpn', label:'Identifiant OpenVPN', type:'text', def:'', help:"Identifiant de service fourni par ton VPN (souvent différent de celui du compte). Va dans le .env." },
     { k:'ovpnpass', proto:'openvpn', label:'Mot de passe OpenVPN', type:'password', def:'', help:"Va dans le .env, jamais dans le compose." },
-    { k:'portfw', label:'Activer la redirection de port', type:'check', def:false, help:"Supporté par AirVPN, ProtonVPN et PIA. Améliore nettement les ratios de partage. Chez ProtonVPN, la configuration WireGuard doit avoir été générée avec l'option NAT-PMP activée, sinon Gluetun échouera à obtenir un port." }
+    { k:'portfw', label:'Activer la redirection de port', type:'check', def:false, help:"ProtonVPN et PIA : port obtenu automatiquement, et transmis à qBittorrent s'il est routé. AirVPN, Windscribe ou « custom » : port réservé dans ton espace client, à indiquer ci-dessous. Mullvad, NordVPN, Surfshark et IVPN n'en proposent pas. Chez ProtonVPN, la configuration WireGuard doit avoir été générée avec l'option NAT-PMP activée." },
+    { k:'fwport', label:'Port redirigé (fournisseur)', type:'number', def:'', showIf:'portfw', help:"AirVPN, Windscribe, « custom » : le port réservé chez ton fournisseur. Gluetun l'ouvre dans son pare-feu. Mets le même comme port d'écoute du client torrent. Inutile pour ProtonVPN et PIA." }
   ]
 },
 {
@@ -2397,7 +2401,7 @@ const APPS = [
   doc:'https://zerobyte.app',
   fields:[
     { k:'webport', label:"Port de l'interface web", type:'number', def:4096 },
-    { k:'url', label:'URL de base', type:'text', def:'http://localhost:4096', help:"Doit correspondre à l'adresse d'accès réelle." },
+    { k:'url', label:'URL de base', type:'text', def:'', help:"Vide : l'adresse du serveur de Tes réglages est utilisée." },
     { k:'mounts', label:'Autoriser le montage de partages distants (NFS, SMB, SFTP)', type:'check', def:false, help:"Ajoute la capacité SYS_ADMIN et l'accès à FUSE. À laisser désactivé si tu ne sauvegardes que des dossiers locaux." }
   ,
     { k:'appsecret', label:'Secret applicatif', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'}
@@ -2646,7 +2650,7 @@ const APPS = [
   doc:'https://docs.aliasvault.net/installation/docker-compose/',
   fields:[
     { k:'webport', label:'Port HTTP', type:'number', def:8045 },
-    { k:'hostname', label:'Nom d\'hôte public', type:'text', def:'localhost', help:"Le domaine par lequel tu accèdes à AliasVault." },
+    { k:'hostname', label:'Nom d\'hôte public', type:'text', def:'', help:"Le domaine par lequel tu accèdes à AliasVault. Vide : l'adresse du serveur de Tes réglages." },
     { k:'signups', label:'Autoriser les inscriptions publiques', type:'check', def:false },
     { k:'smtp', label:'Publier les ports SMTP 25 et 587', type:'check', def:false, help:"Nécessaire uniquement pour recevoir le courrier des alias sur ton propre domaine." },
     { k:'privatedomains', label:'Domaines e-mail privés (alias)', type:'text', def:'', help:"Le domaine sur lequel tes alias seront créés. Avec mondomaine.fr, tes alias ressembleront à quelquechose@mondomaine.fr. Pour en utiliser plusieurs, sépare-les par une virgule. Nécessite les ports SMTP publiés (ci-dessus) et les enregistrements MX du domaine pointés vers ce serveur." }
@@ -2800,7 +2804,7 @@ const APPS = [
   doc:'https://github.com/getarcaneapp/arcane',
   fields:[
     { k:'webport', label:'Port de l\'interface web', type:'number', def:3552 },
-    { k:'url', label:'URL de l\'application', type:'text', def:'http://localhost:3552', help:'Doit correspondre à l\'adresse par laquelle tu y accèdes.' }
+    { k:'url', label:'URL de l\'application', type:'text', def:'', help:'Vide : l\'adresse du serveur de Tes réglages est utilisée.' }
   ,
     { k:'enckey', label:'Clé de chiffrement', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'},
     { k:'jwtsecret', label:'Secret JWT', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'}
@@ -5481,12 +5485,18 @@ en: {
   'gen.s.title': '#  Setup',
   'gen.s.stack0': ' - "',
   'gen.s.order': '#  To be run on the NAS, in this order\n',
-  'gen.k.confdir': '   # so files can be dropped/edited without sudo\n',
+  'gen.k.confdir': '   # so files can be dropped/edited without sudo',
   'gen.k.netexists': 'network already present',
   'gen.k.drop': '#  drop here ',
   'gen.k.and': ' and ',
   'gen.k.nothingLeft': '   # nothing should be left',
   'gen.k.lateLeft': '   # only these may remain: ',
+  'gen.k.mkd': '   # creates missing folders, without touching existing ones',
+  'gen.k.dbdirs': '   # databases: their image sets the owner itself',
+  'gen.k.myip': 'your public IP',
+  'nt.srvHost.0': '<strong>Server address not set.</strong> ',
+  'nt.srvHost.1': ' would only be reachable from the server itself (localhost). Enter its IP or domain in <b>Your settings</b>.',
+  'nt.srvHost.1s': ' would only be reachable from the server itself (localhost). Enter its IP or domain in <b>Your settings</b>.',
   'nt.dsp.0': '<strong>Docker Socket Proxy:</strong> ',
   'nt.dsp.1': 'going through the proxy: ',
   'nt.dsp.2': 'Sections opened for them: ',
@@ -5500,7 +5510,7 @@ en: {
   'gen.k.hardlink': '#  → same inode number (1st column) and 2 links (3rd column). Otherwise hardlinks do not work.\n',
   'nt.pathTodo': '<strong>Paths to complete</strong>: replace <code>XXXX</code> or <code>POOL</code> in Your settings (media and config folders).',
   'gen.k.vpnip': '#  → must show a VPN IP, never yours.',
-  'gen.k.killswitch': '#  → must FAIL. If it answers, your setup is leaking.\n',
+  'gen.k.killswitch': '#  → the first two IPs must be identical, and different from your public IP. Gluetun is never stopped.',
   'gen.k.gpu': '#  → must list VAProfileHEVCMain10, VAProfileH264High…',
   'gen.k.nasip': '#   http://<nas-ip>:',
   'gen.f.mosquitto': '# Then create a user:\n# docker exec -it mosquitto mosquitto_passwd -c /mosquitto/config/passwd myuser\n',
@@ -6355,7 +6365,9 @@ en: {
   "s.Seulement pour intel-sycl et amd-rocm.": "Only for intel-sycl and amd-rocm.",
   "s.Sinon l'interface est ouverte à quiconque atteint le port. Identifiants par défaut : admin / stirling.": "Otherwise the UI is open to anyone who reaches the port. Default credentials: admin / stirling.",
   "s.Sinon un conteneur Memcached dédié (yopass-memcached) est ajouté. Nécessite que Redis ou Valkey soit sélectionné.": "Otherwise a dedicated Memcached container (yopass-memcached) is added. Requires Redis or Valkey to be selected.",
-  "s.Supporté par AirVPN, ProtonVPN et PIA. Améliore nettement les ratios de partage. Chez ProtonVPN, la configuration WireGuard doit avoir été générée avec l'option NAT-PMP activée, sinon Gluetun échouera à obtenir un port.": "Supported by AirVPN, ProtonVPN and PIA. Markedly improves sharing ratios. With ProtonVPN, the WireGuard configuration must have been generated with NAT-PMP enabled, otherwise Gluetun will fail to obtain a port.",
+  "s.ProtonVPN et PIA : port obtenu automatiquement, et transmis à qBittorrent s'il est routé. AirVPN, Windscribe ou « custom » : port réservé dans ton espace client, à indiquer ci-dessous. Mullvad, NordVPN, Surfshark et IVPN n'en proposent pas. Chez ProtonVPN, la configuration WireGuard doit avoir été générée avec l'option NAT-PMP activée.": "ProtonVPN and PIA: port obtained automatically, and passed to qBittorrent if it is routed. AirVPN, Windscribe or \"custom\": port reserved in your client area, to enter below. Mullvad, NordVPN, Surfshark and IVPN do not offer it. With ProtonVPN, the WireGuard configuration must have been generated with NAT-PMP enabled.",
+  "s.Port redirigé (fournisseur)": "Forwarded port (provider)",
+  "s.AirVPN, Windscribe, « custom » : le port réservé chez ton fournisseur. Gluetun l'ouvre dans son pare-feu. Mets le même comme port d'écoute du client torrent. Inutile pour ProtonVPN et PIA.": "AirVPN, Windscribe, \"custom\": the port reserved with your provider. Gluetun opens it in its firewall. Use the same one as the torrent client's listening port. Not needed for ProtonVPN and PIA.",
   "s.Synchronise abonnements et positions d'écoute avec les apps compatibles GPodder (AntennaPod…).": "Syncs subscriptions and playback positions with GPodder-compatible apps (AntennaPod…).",
   "s.Syntaxe cron standard. Le conteneur reste actif et synchronise à cette fréquence.": "Standard cron syntax. The container stays up and syncs at this frequency.",
   "s.Séparés par des espaces en mode multisite (ex. « cloud.example.com jellyfin.example.com »).": "Space-separated in multi-site mode (e.g. \"cloud.example.com jellyfin.example.com\").",
@@ -7270,7 +7282,7 @@ function applyGlobal(g){
   const set = (id, v) => { if (v !== undefined && v !== null) $(id).value = v; };
   set('#g_puid', g.puid); set('#g_pgid', g.pgid); set('#g_umask', g.umask);
   set('#g_tz', g.tz); set('#g_restart', g.restart); set('#g_data', g.data);
-  set('#g_config', g.config); set('#g_net', g.net); set('#g_lan', g.lan);
+  set('#g_config', g.config); set('#g_net', g.net); set('#g_lan', g.lan); if ($('#g_host')) set('#g_host', g.host); if ($('#g_stack') && g.stack) set('#g_stack', g.stack);
   if (typeof g.extnet === 'boolean') $('#g_extnet').checked = g.extnet;
   sanitizeGlobals();
 }
@@ -8822,16 +8834,80 @@ function dspNotice(){
       + (opened.length ? tf('nt.dsp.2', 'Sections ouvertes pour elles : ') + opened.join(' · ') + '. ' : '')
       + (direct.length ? tf('nt.dsp.3', 'Gardent le socket en direct, car elles doivent créer ou modifier des conteneurs, ou ne savent pas passer par un proxy : ') + direct.join(', ') + '.' : '') : '';
 }
+/* Création de dossiers sans écraser l'existant : chaque dossier manquant (parents
+   compris) est créé puis attribué à PUID:PGID avec les droits 775. Un dossier qui
+   existe déjà n'est jamais touché : pas de chown/chmod récursif sur un pool de
+   plusieurs To, ni sur des instantanés Btrfs/ZFS en lecture seule. */
+const MKD_FN = 'mkd(){ o=$1; shift; for d in "$@"; do p=""; for s in $(echo "$d" | tr "/" " "); do p="$p/$s"; [ -d "$p" ] || { sudo mkdir "$p" && sudo chown "$o" "$p" && sudo chmod 775 "$p"; }; done; done; }';
+/* Dossiers de bases de données : créés vides, leur image fixe elle-même le propriétaire. */
+const DB_DIR_RE = /(^|\/)(postgres(ql)?|pgdata|mariadb|mysql|mongo(db)?|redis|valkey|couchdb|db|database)(\/|$)|-(db|postgres|redis|mariadb)(\/|$)/i;
+/* Adresse du serveur pour les URL d'accès des apps. Sans elle, repli sur localhost,
+   et l'app concernée est notée pour l'alerte (inaccessible depuis un autre appareil). */
+function srvHost(id){
+  const hh = G().host; if (hh) return hh;
+  if (id && window.__lhApps) window.__lhApps.add(id);
+  return 'localhost';
+}
+/* Apps qui reçoivent le socket Docker en direct (droits root sur la machine). */
+function directSockApps(){
+  const s = state.sel || {}, out = [];
+  const always = ['portainer','dozzle','watchtower','komodo','dockhand','dockge','arcane','traefik','beszel','wud','pelican-wings','netdata'];
+  always.forEach(i => { if (s[i] && !dspUser(i)) out.push(i); });
+  [['homepage', c => c.docksock !== false], ['newt', c => c.docksock], ['zoraxy', c => c.docksock], ['glance', c => c.docksock !== false], ['godoxy', c => c.socketproxy === false]]
+    .forEach(([i, ok]) => { if (s[i] && ok(s[i]) && !dspUser(i)) out.push(i); });
+  return out;
+}
+function sockNotice(){
+  const d = directSockApps(); if (!d.length) return '';
+  const fr = state.lang === 'fr', names = d.map(i => byId(i).name).join(', ');
+  const fixable = !state.sel['docker-socket-proxy'] && d.some(i => DSP_USERS[i]);
+  return (fr ? '<strong>Accès direct au socket Docker</strong> (équivaut aux droits root sur la machine) : ' : '<strong>Direct Docker socket access</strong> (equivalent to root on the machine): ') + names + '.'
+    + (fixable ? (fr ? ' Ajoute <b>Docker Socket Proxy</b> : Homepage, Dozzle, WUD, Netdata, Traefik et Newt passeront alors par lui, en lecture seule.' : ' Add <b>Docker Socket Proxy</b>: Homepage, Dozzle, WUD, Netdata, Traefik and Newt will then go through it, read-only.') : '');
+}
+function pangolinNotice(){
+  const s = state.sel || {}; if (!s.pangolin) return '';
+  const others = Object.keys(s).filter(i => i !== 'pangolin' && i !== 'crowdsec');
+  if (!others.length) return '';
+  const fr = state.lang === 'fr';
+  return fr ? '<strong>Pangolin s\'installe sur ton VPS, pas sur le NAS.</strong> Avec lui viennent Gerbil et Traefik, qui prennent les ports 80 et 443 de la machine. Génère Pangolin seul (ou avec CrowdSec) pour le VPS, et ne garde que <b>Newt</b> dans la pile du NAS.'
+            : '<strong>Pangolin goes on your VPS, not on the NAS.</strong> It brings Gerbil and Traefik, which take ports 80 and 443 of the machine. Generate Pangolin alone (or with CrowdSec) for the VPS, and keep only <b>Newt</b> in the NAS stack.';
+}
+/* Redirection de port Gluetun : native (port obtenu automatiquement), statique (port réservé
+   chez le fournisseur, ouvert dans le pare-feu de Gluetun) ou indisponible. */
+const PF_NATIVE = ['protonvpn', 'private internet access'];
+const PF_NONE = ['mullvad', 'nordvpn', 'surfshark', 'ivpn'];
+function pfMode(c){
+  if (!c || !c.portfw) return '';
+  const p = c.provider || 'airvpn';
+  return PF_NATIVE.includes(p) ? 'native' : PF_NONE.includes(p) ? 'none' : 'static';
+}
+function portfwNotices(){
+  const s = state.sel || {}, g = s.gluetun, out = [];
+  const mode = pfMode(g); if (!mode) return out;
+  const fr = state.lang === 'fr', prov = g.provider || 'airvpn';
+  const routed = ['qbittorrent', 'transmission', 'slskd'].filter(i => s[i] && s[i].__vpn);
+  if (mode === 'none') out.push(['warn', (fr ? '<strong>Redirection de port indisponible chez ' : '<strong>No port forwarding with ') + prov + (fr ? '.</strong> Option ignorée dans le compose.' : '.</strong> Option ignored in the compose.')]);
+  if (mode === 'static') {
+    if (!g.fwport) out.push(['warn', fr ? '<strong>Port redirigé manquant.</strong> Réserve un port dans ton espace client ' + prov + ' et indique-le dans la fiche Gluetun.' : '<strong>Forwarded port missing.</strong> Reserve a port in your ' + prov + ' client area and enter it in the Gluetun card.']);
+    else routed.filter(i => String(s[i].btport || '') !== String(g.fwport)).forEach(i => out.push(['warn',
+      (fr ? '<strong>' + byId(i).name + ' n\'écoute pas sur le port redirigé.</strong> Mets son port d\'écoute à ' : '<strong>' + byId(i).name + ' is not listening on the forwarded port.</strong> Set its listening port to ') + g.fwport + '.']));
+  }
+  if (mode === 'native') {
+    if (s.qbittorrent && s.qbittorrent.__vpn) out.push(['warn', fr ? '<strong>qBittorrent : coche « Contourner l\'authentification pour les clients sur localhost »</strong> (Options → Web UI). Sans ça, Gluetun ne peut pas lui transmettre le port obtenu du VPN.' : '<strong>qBittorrent: tick "Bypass authentication for clients on localhost"</strong> (Options → Web UI). Without it, Gluetun cannot pass it the port obtained from the VPN.']);
+    routed.filter(i => i !== 'qbittorrent').forEach(i => out.push(['warn', (fr ? '<strong>' + byId(i).name + '</strong> : le port obtenu du VPN change à chaque connexion. Relève-le avec <code>docker logs gluetun | grep -i "port forwarded"</code> et reporte-le dans son port d\'écoute.' : '<strong>' + byId(i).name + '</strong>: the port obtained from the VPN changes with each connection. Read it with <code>docker logs gluetun | grep -i "port forwarded"</code> and copy it into its listening port.')]));
+  }
+  return out;
+}
 function osPaths(os){ return OS_PATHS[os === undefined ? state.os : os] || OS_PATHS.debian; }
 /* Dossier de la pile : le même pour les commandes, le script et le guide. */
 function stackDir(){
   const name = state.block ? (blockById(state.block) || {}).file : 'mediastack';
   if (state.sel && state.sel.dockge) return '/opt/stacks/' + name;
-  return osPaths().stack + (state.block ? '/' + name : '');
+  return (G().stack || osPaths().stack) + (state.block ? '/' + name : '');
 }
 function applyOsDefaults(prev, next){
   const A = osPaths(prev || null), B = osPaths(next || null);
-  ['puid','pgid','umask','data','config'].forEach(k => {
+  ['puid','pgid','umask','data','config','stack'].forEach(k => {
     const el = document.getElementById('g_' + k); if (!el) return;
     const v = el.value.trim().replace(/\/+$/, '');
     const isDefault = v === A[k] || Object.keys(OS_PATHS).some(o => OS_PATHS[o][k] === v) || /XXXX|\/POOL\//.test(v);
@@ -8930,7 +9006,7 @@ function privacyHtml(){
     : 'Your choices, passwords and keys stay <b>only in this browser</b> (local save), nothing is sent. Anonymous visit statistics, no cookies (GoatCounter). ')
     + '<button type="button" class="xp-wipe" data-wipe="1">' + (fr ? 'Effacer mes données' : 'Delete my data') + '</button></p>';
 }
-function pathTodo(){ const g = G(); return /XXXX|\/POOL\//.test([g.data, g.config, stackDir()].join(' ')); }
+function pathTodo(){ const g = G(); return /XXXX|\/POOL\//.test([g.data, g.config, g.stack, stackDir()].join(' ')); }
 /* Ports à l'écoute : ss n'existe ni sur macOS ni sur DSM. */
 function portCmd(re){
   if (state.os === 'macos') return 'sudo lsof -nP -iTCP -sTCP:LISTEN | grep -E "' + re + '"';
@@ -9029,7 +9105,7 @@ function reqScan(){
     }
     if ((a.fields || []).some(f => ['url','domain','hostname','baseurl'].includes(f.k))) R.url.push(i);
     if (a.data) R.data.push(i);
-    portsOf(a, c).forEach(p => {
+    occupiedPorts(i).forEach(p => {
       const n = Number(String(p.host).split('/')[0]);
       if (n && n < 1024) R.low.push([i, n]);
     });
@@ -9061,7 +9137,7 @@ function osCompat(R){
     const proxies = R.ids.filter(i => {
       const a = byId(i) || {};
       if (a.cat !== 'proxy') return false;
-      return portsOf(a, state.sel[i] || {}).some(p => p.host === '80' || p.host === '443');
+      return occupiedPorts(i).some(p => p.host === '80' || p.host === '443');
     });
     if (proxies.length) out.push(['warn', t('oc.dsmPorts1') + nm(proxies) + t('oc.dsmPorts2')]);
     if (R.priv.length || R.devices.length) out.push(['warn', t('oc.dsmPriv')]);
@@ -9377,11 +9453,11 @@ function renderGuide(){
   if (R.data.length) h += gStep(v++, t('g6.s2'),
     gCode('cd ' + P.data + '\necho test > torrents/movies/t.txt && ln torrents/movies/t.txt media/movies/t.txt\nls -li torrents/movies/t.txt media/movies/t.txt\n' + (state.lang === 'fr' ? '#  → même inode (1re colonne), liens = 2 (3e colonne)' : '#  → same inode (1st column), links = 2 (3rd column)') + '\nrm torrents/movies/t.txt media/movies/t.txt'));
   if (state.sel.gluetun) h += gStep(v++, t('g6.s3'),
-    gCode('docker exec gluetun sh -c "wget -qO- https://ipinfo.io/ip"\n#  → IP du VPN\n\ndocker stop gluetun\ndocker exec ' + (R.vpn[0] || 'qbittorrent') + ' sh -c "wget -qO- --timeout=5 https://ipinfo.io/ip"\n#  → doit échouer\ndocker start gluetun'));
+    gCode('docker exec gluetun wget -qO- https://ipinfo.io/ip; echo "  ← Gluetun"\ndocker exec ' + (R.vpn[0] || 'qbittorrent') + ' sh -c "wget -qO- --timeout=10 https://ipinfo.io/ip"; echo "  ← ' + (R.vpn[0] || 'qbittorrent') + '"\ncurl -s https://ipinfo.io/ip; echo "  ← ' + (state.lang === 'fr' ? 'ton IP publique' : 'your public IP') + '"\n' + (state.lang === 'fr' ? '#  → les deux premières identiques, la troisième différente. Ne pas arrêter Gluetun : les conteneurs qui passent par lui perdraient leur réseau.' : '#  → the first two identical, the third different. Do not stop Gluetun: containers routed through it would lose their network.')));
   if (R.igpu.length) h += gStep(v++, t('g6.s4'),
     gCode('docker exec ' + R.igpu[0] + ' ls -l /dev/dri' + (state.sel.jellyfin ? '\ndocker exec jellyfin /usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128' : '')));
   h += gStep(v++, t('g6.s5'),
-    gCode('ls -ln ' + P.config + '\nsudo chown -R ' + g.puid + ':' + g.pgid + ' ' + P.config));
+    gCode('ls -ln ' + P.config + '\nsudo chown -R ' + g.puid + ':' + g.pgid + ' ' + P.config + '/nom_de_l_app', ['nom_de_l_app']));
   h += '</div>';
   $('#guideVerify').innerHTML = h;
 
@@ -9501,7 +9577,7 @@ function renderOs(){
 const G_CLEAN = {
   puid: v => v.replace(/[^0-9]/g, ''), pgid: v => v.replace(/[^0-9]/g, ''), umask: v => v.replace(/[^0-7]/g, '').slice(0, 4),
   tz: v => v.replace(/[^A-Za-z0-9_+\/-]/g, ''), data: v => v.replace(/[^A-Za-z0-9._\/-]/g, ''), config: v => v.replace(/[^A-Za-z0-9._\/-]/g, ''),
-  net: v => v.replace(/[^A-Za-z0-9_.-]/g, ''), lan: v => v.replace(/[^0-9.\/,]/g, ''),
+  net: v => v.replace(/[^A-Za-z0-9_.-]/g, ''), lan: v => v.replace(/[^0-9.\/,]/g, ''), host: v => v.replace(/^https?:\/\//, '').replace(/[^A-Za-z0-9.:\[\]-]/g, ''), stack: v => v.replace(/[^A-Za-z0-9._\/-]/g, ''),
   restart: v => (['no','always','on-failure','unless-stopped'].includes(v) ? v : 'unless-stopped')
 };
 function cleanG(k, v){ return G_CLEAN[k] ? G_CLEAN[k](String(v == null ? '' : v).trim()) : String(v == null ? '' : v); }
@@ -9537,6 +9613,8 @@ function G(){
     config: (cleanG('config', $('#g_config').value) || '/opt/mediastack/appdata').replace(/\/+$/,''),
     net: cleanG('net', $('#g_net').value) || 'medianet',
     lan: cleanG('lan', $('#g_lan').value) || '192.168.1.0/24',
+    host: cleanG('host', ($('#g_host') || {}).value || ''),
+    stack: (cleanG('stack', ($('#g_stack') || {}).value || '')).replace(/\/+$/, ''),
     extnet: $('#g_extnet').checked
   };
 }
@@ -9638,6 +9716,64 @@ function portsOf(app, cfg){
   });
 }
 
+/* Ports réellement publiés par un conteneur sur son propre réseau. */
+function pubPorts(app, cfg){
+  let plist = portsOf(app, cfg);
+  if (app.cat === 'data' && app.id !== 'adminer' && !cfg.expose) plist = [];
+  if (app.id === 'mosquitto' && !cfg.ws) plist = plist.filter(p => p.cont !== '9001');
+  if (app.id === 'teamspeak6') {
+    if (!cfg.webquery)   plist = plist.filter(p => p.cont !== '10080');
+    if (!cfg.queryssh)   plist = plist.filter(p => p.cont !== String(cfg.querysshport || 10022));
+    if (!cfg.queryhttps) plist = plist.filter(p => p.cont !== String(cfg.queryhttpsport || 10443));
+  }
+  if (app.id === 'traefik' && !cfg.dashboard) plist = plist.filter(p => p.host !== '8087');
+  if (app.id === 'swag' && !cfg.quic) plist = plist.filter(p => p.proto !== 'udp');
+  if (app.id === 'aliasvault' && !cfg.smtp) plist = plist.filter(p => p.host !== '25' && p.host !== '587');
+  return plist;
+}
+/* Client routé par Gluetun : son port BitTorrent/Soulseek n'est pas publié sur l'hôte.
+   Les connexions entrantes arrivent par le tunnel (redirection de port du VPN), jamais par la box. */
+function vpnPorts(app, cfg){
+  return pubPorts(app, cfg).filter(p => !(cfg.btport && p.host === String(cfg.btport)));
+}
+/* Réseau de l'hôte : ports pris directement sur la machine. [port, interface web ?, proto] */
+const HOST_PORTS = {
+  plex: c => [[32400, 1]],
+  gerbera: c => [[49494, 1]],
+  samba: c => [[445], [139]],
+  urbackup: c => [[c.webport || 55414, 1], [55413], [55415], [35623, 0, 'udp']],
+  netalertx: c => [[c.webport || 20211, 1], [20212]],
+  upsnap: c => [[c.webport || 8090, 1]],
+  godoxy: c => [[c.httpport || 80], [c.httpsport || 443], [c.apiport || 8888]],
+  homeassistant: c => [[8123, 1]],
+  homebridge: c => [[8581, 1]]
+};
+/* Ports sans interface web : bases, DNS, VPN, voix, API seules… */
+const NOWEB = new Set(['gluetun','mosquitto','unbound','mumble','teamspeak','teamspeak6','postgres','mariadb','redis','valkey',
+  'flaresolverr','byparr','trawl','ollama','caddy','swag','headscale','crowdsec','pelican-wings','obsidian-livesync','samba','godoxy','docker-socket-proxy']);
+function markWeb(app, cfg, list){
+  const tcp = list.filter(p => !p.proto || p.proto === 'tcp').map(p => String(p.host));
+  let web = [];
+  if (NOWEB.has(app.id)) web = [];
+  else if (app.id === 'traefik') web = cfg.dashboard ? ['8087'] : [];
+  else if (app.id === 'sist2') web = [String(cfg.searchport || 4090), String(cfg.adminport || 8108)];
+  else if (app.id === 'ente') web = [String(cfg.webport || 3098), String(cfg.albumsport || 3099)];
+  else if (app.id === 'bitmagnet') web = [String(cfg.apiport || 3333)];
+  else if (cfg.webport && tcp.includes(String(cfg.webport))) web = [String(cfg.webport)];
+  else if (tcp.length) web = [tcp[0]];
+  return list.map(p => Object.assign({}, p, { web: (!p.proto || p.proto === 'tcp') && web.includes(String(p.host)) }));
+}
+/* Ports qu'une app occupe sur la machine, quel que soit son mode réseau. */
+function occupiedPorts(id){
+  const a = byId(id), c = (state.sel || {})[id] || {};
+  if (!a) return [];
+  if (a.host || c.hostnet) {
+    if (HOST_PORTS[id]) return HOST_PORTS[id](c).map(([p, w, pr]) => ({ host: String(p), cont: String(p), proto: pr || '', web: !!w }));
+    return markWeb(a, c, pubPorts(a, c));
+  }
+  return markWeb(a, c, (a.vpn && c.__vpn) ? vpnPorts(a, c) : pubPorts(a, c));
+}
+
 function buildService(app, cfg, g, routed){
   const S = { name: app.id, lines: [] };
   const L = S.lines;
@@ -9723,18 +9859,7 @@ function buildService(app, cfg, g, routed){
 
   // Ports
   if (!routed && !wantsHost) {
-    let plist = portsOf(app, cfg);
-    if (app.id === 'gluetun') plist = S.gluetunPorts || [];
-    if (app.cat === 'data' && app.id !== 'adminer' && !cfg.expose) plist = [];
-    if (app.id === 'mosquitto' && !cfg.ws) plist = plist.filter(p => p.cont !== '9001');
-    if (app.id === 'teamspeak6') {
-      if (!cfg.webquery)   plist = plist.filter(p => p.cont !== '10080');
-      if (!cfg.queryssh)   plist = plist.filter(p => p.cont !== String(cfg.querysshport || 10022));
-      if (!cfg.queryhttps) plist = plist.filter(p => p.cont !== String(cfg.queryhttpsport || 10443));
-    }
-    if (app.id === 'traefik' && !cfg.dashboard) plist = plist.filter(p => p.host !== '8087');
-    if (app.id === 'swag' && !cfg.quic) plist = plist.filter(p => p.proto !== 'udp');
-    if (app.id === 'aliasvault' && !cfg.smtp) plist = plist.filter(p => p.host !== '25' && p.host !== '587');
+    const plist = pubPorts(app, cfg);
     if (plist.length) {
       R('    ports:');
       // Guillemets obligatoires : en YAML 1.1, « 2222:22 » ou « 5335:53 » sont lus
@@ -9781,9 +9906,18 @@ function buildService(app, cfg, g, routed){
     env.push('FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET},172.16.0.0/12');
     env.push('DOT=off');
     env.push('DNS_ADDRESS=127.0.0.1');
-    if (cfg.portfw) {
+    const pf = pfMode(cfg);
+    if (pf === 'native') {
       env.push('VPN_PORT_FORWARDING=on');
-      env.push('VPN_PORT_FORWARDING_PROVIDER=' + (cfg.provider || 'airvpn'));
+      // qBittorrent routé : Gluetun lui donne le port obtenu, à chaque reconnexion.
+      const qb = state.sel.qbittorrent;
+      if (qb && qb.__vpn) {
+        const api = 'http://127.0.0.1:' + (qb.webport || 8080) + '/api/v2/app/setPreferences';
+        env.push('VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c \'wget -O- -nv --retry-connrefused --post-data "json={\\"listen_port\\":{{PORT}},\\"current_network_interface\\":\\"{{VPN_INTERFACE}}\\",\\"random_port\\":false,\\"upnp\\":false}" ' + api + '\'');
+        env.push('VPN_PORT_FORWARDING_DOWN_COMMAND=/bin/sh -c \'wget -O- -nv --retry-connrefused --post-data "json={\\"listen_port\\":0,\\"current_network_interface\\":\\"lo\\"}" ' + api + '\'');
+      }
+    } else if (pf === 'static' && cfg.fwport) {
+      env.push('FIREWALL_VPN_INPUT_PORTS=' + cfg.fwport);
     }
     env.push('UPDATER_PERIOD=24h');
   }
@@ -9920,7 +10054,7 @@ function buildService(app, cfg, g, routed){
     if (cfg.url) env.push('APP_URL=' + cfg.url);
   }
   if (app.id === 'arcane') {
-    env.push('APP_URL=' + (cfg.url || 'http://localhost:3552'));
+    env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':3552'));
     env.push('ENCRYPTION_KEY=${ARCANE_ENCRYPTION_KEY}');
     env.push('JWT_SECRET=${ARCANE_JWT_SECRET}');
   }
@@ -10016,7 +10150,7 @@ function buildService(app, cfg, g, routed){
     env.push('PGID=${PGID}');
   }
   if (app.id === 'zerobyte') {
-    env.push('BASE_URL=' + (cfg.url || 'http://localhost:4096'));
+    env.push('BASE_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':4096'));
     env.push('APP_SECRET=${ZEROBYTE_APP_SECRET}');
     env.push('PORT=' + (cfg.webport || 4096));
   }
@@ -10065,7 +10199,7 @@ function buildService(app, cfg, g, routed){
     env.push(P + '_ROOT_PASSWORD=${DB_ROOT_PASSWORD}');
   }
   if (app.id === 'aliasvault') {
-    env.push('HOSTNAME=' + (cfg.hostname || 'localhost'));
+    env.push('HOSTNAME=' + (cfg.hostname || srvHost(app.id)));
     env.push('PUBLIC_REGISTRATION_ENABLED=' + (cfg.signups ? 'true' : 'false'));
     env.push('FORCE_HTTPS_REDIRECT=false');
     env.push('IP_LOGGING_ENABLED=true');
@@ -10104,11 +10238,11 @@ function buildService(app, cfg, g, routed){
     env.push('NEXTCLOUD_ADMIN_PASSWORD=${NEXTCLOUD_ADMIN_PASSWORD}');
     const host = String(cfg.url || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     const lanWild = String(g.lan || '').replace(/\.\d+\/\d+$/, '.*');
-    env.push('NEXTCLOUD_TRUSTED_DOMAINS=' + [host, lanWild, 'localhost'].filter(Boolean).join(' '));
+    env.push('NEXTCLOUD_TRUSTED_DOMAINS=' + [host, lanWild, G().host, 'localhost'].filter(Boolean).join(' '));
     if (host) { env.push('OVERWRITEHOST=' + host); env.push('OVERWRITEPROTOCOL=https'); env.push('TRUSTED_PROXIES=172.16.0.0/12'); }
   }
   if (app.id === 'opencloud') {
-    const ocurl = cfg.url || ('http://localhost:' + (cfg.webport || 9200));
+    const ocurl = cfg.url || ('http://' + srvHost(app.id) + ':' + (cfg.webport || 9200));
     env.push('OC_URL=' + ocurl);
     env.push('OC_LOG_LEVEL=info');
     env.push('PROXY_TLS=false');
@@ -10130,7 +10264,7 @@ function buildService(app, cfg, g, routed){
     env.push('INIT_SEAFILE_ADMIN_PASSWORD=${SEAFILE_ADMIN_PASSWORD}');
     env.push('JWT_PRIVATE_KEY=${SEAFILE_JWT_PRIVATE_KEY}');
     const sfHost = String(cfg.url || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-    env.push('SEAFILE_SERVER_HOSTNAME=' + (sfHost || 'localhost'));
+    env.push('SEAFILE_SERVER_HOSTNAME=' + (sfHost || srvHost(app.id)));
     env.push('SEAFILE_SERVER_PROTOCOL=' + (/^https:\/\//.test(cfg.url || '') ? 'https' : 'http'));
     env.push('CACHE_PROVIDER=memcached');
     env.push('MEMCACHED_HOST=memcached');
@@ -10153,14 +10287,14 @@ function buildService(app, cfg, g, routed){
   }
   // Sans cette variable, Dockge cherche ses piles ailleurs que dans le dossier monté.
   if (app.id === 'dockge') env.push('DOCKGE_STACKS_DIR=/opt/stacks');
-  if (app.id === 'beszel') env.push('APP_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 8092)));
+  if (app.id === 'beszel') env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 8092)));
   if (app.id === 'ntfy') {
     if (cfg.url) { env.push('NTFY_BASE_URL=' + cfg.url); env.push('NTFY_BEHIND_PROXY=true'); }
     env.push('NTFY_CACHE_FILE=/var/cache/ntfy/cache.db');
     env.push('NTFY_ATTACHMENT_CACHE_DIR=/var/cache/ntfy/attachments');
   }
   if (app.id === 'searxng') {
-    env.push('SEARXNG_BASE_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 8113)) + '/');
+    env.push('SEARXNG_BASE_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 8113)) + '/');
     env.push('SEARXNG_SECRET=${SEARXNG_SECRET}');
   }
   if (app.id === 'tubearchivist') {
@@ -10168,7 +10302,7 @@ function buildService(app, cfg, g, routed){
     env.push('REDIS_CON=redis://archivist-redis:6379');
     env.push('HOST_UID=${PUID}');
     env.push('HOST_GID=${PGID}');
-    env.push('TA_HOST=' + (cfg.url || 'http://localhost:' + (cfg.webport || 8112)));
+    env.push('TA_HOST=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 8112)));
     env.push('TA_USERNAME=' + (cfg.user || 'tubearchivist'));
     env.push('TA_PASSWORD=${TA_PASSWORD}');
     env.push('ELASTIC_PASSWORD=${TA_ELASTIC_PASSWORD}');
@@ -10256,7 +10390,7 @@ function buildService(app, cfg, g, routed){
     env.push('MEILI_MASTER_KEY=${KARAKEEP_MEILI_KEY}');
     env.push('BROWSER_WEB_URL=http://karakeep-chrome:9222');
     env.push('NEXTAUTH_SECRET=${KARAKEEP_NEXTAUTH_SECRET}');
-    env.push('NEXTAUTH_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 3006)));
+    env.push('NEXTAUTH_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 3006)));
     if (!cfg.signup) env.push('DISABLE_SIGNUPS=true');
   }
   if (app.id === 'linkding') {
@@ -10267,7 +10401,7 @@ function buildService(app, cfg, g, routed){
   if (app.id === 'linkwarden') {
     env.push('DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/linkwarden');
     env.push('NEXTAUTH_SECRET=${LINKWARDEN_NEXTAUTH_SECRET}');
-    env.push('NEXTAUTH_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 3097)) + '/api/v1/auth');
+    env.push('NEXTAUTH_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 3097)) + '/api/v1/auth');
     env.push('MEILI_HOST=http://linkwarden-meilisearch:7700');
     env.push('MEILI_MASTER_KEY=${LINKWARDEN_MEILI_KEY}');
     if (!cfg.signup) env.push('NEXT_PUBLIC_DISABLE_REGISTRATION=true');
@@ -10277,7 +10411,7 @@ function buildService(app, cfg, g, routed){
     if (cfg.url) env.push('FORCE_SSL=' + cfg.url);
   }
   if (app.id === 'papra') {
-    env.push('APP_BASE_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 1221)));
+    env.push('APP_BASE_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 1221)));
     env.push('AUTH_SECRET=${PAPRA_AUTH_SECRET}');
   }
   if (app.id === 'termix') {
@@ -10294,7 +10428,7 @@ function buildService(app, cfg, g, routed){
   }
   if (app.id === 'speedtest-tracker') {
     env.push('APP_KEY=${SPEEDTEST_APP_KEY}');
-    env.push('APP_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 8324)));
+    env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 8324)));
     env.push('DB_CONNECTION=sqlite');
     if (cfg.schedule) env.push('SPEEDTEST_SCHEDULE=' + cfg.schedule);
   }
@@ -10391,7 +10525,7 @@ function buildService(app, cfg, g, routed){
   }
   if (app.id === 'lychee') {
     const lyc = 'mariadb';
-    env.push('APP_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 8104)));
+    env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 8104)));
     env.push('DB_CONNECTION=mysql');
     env.push('DB_HOST=' + lyc);
     env.push('DB_PORT=3306');
@@ -10405,7 +10539,7 @@ function buildService(app, cfg, g, routed){
     env.push('SESSION_DRIVER=file');
   }
   if (app.id === 'ente') {
-    env.push('ENTE_API_ORIGIN=' + (cfg.url || 'http://localhost:' + (cfg.apiport || 8106)));
+    env.push('ENTE_API_ORIGIN=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.apiport || 8106)));
   }
   if (app.id === 'bitmagnet') {
     env.push('POSTGRES_HOST=postgres');
@@ -10416,7 +10550,7 @@ function buildService(app, cfg, g, routed){
   }
   if (app.id === 'shlink') {
     const slc = state.sel.mariadb ? 'maria' : 'mysql';
-    env.push('DEFAULT_DOMAIN=' + (cfg.domain || 'localhost:' + (cfg.webport || 8122)));
+    env.push('DEFAULT_DOMAIN=' + (cfg.domain || srvHost(app.id) + ':' + (cfg.webport || 8122)));
     env.push('IS_HTTPS_ENABLED=' + (cfg.https ? 'true' : 'false'));
     env.push('DB_DRIVER=' + slc);
     env.push('DB_HOST=' + ('mariadb'));
@@ -10455,7 +10589,7 @@ function buildService(app, cfg, g, routed){
     env.push('PEERTUBE_DB_HOSTNAME=postgres');
     env.push('PEERTUBE_DB_SSL=false');
     env.push('PEERTUBE_REDIS_HOSTNAME=' + (state.sel.redis ? 'redis' : 'valkey'));
-    env.push('PEERTUBE_WEBSERVER_HOSTNAME=' + (cfg.domain || 'localhost'));
+    env.push('PEERTUBE_WEBSERVER_HOSTNAME=' + (cfg.domain || srvHost(app.id)));
     // Derrière le reverse proxy HTTPS (Pangolin) : les URL publiques sont générées en https://domaine.
     env.push('PEERTUBE_WEBSERVER_PORT=' + (cfg.domain ? '443' : (cfg.webport || 9077)));
     env.push('PEERTUBE_WEBSERVER_HTTPS=' + (cfg.domain ? 'true' : 'false'));
@@ -10469,7 +10603,7 @@ function buildService(app, cfg, g, routed){
     env.push('PEERTUBE_ADMIN_EMAIL=' + (cfg.adminemail || 'admin@' + (cfg.domain || 'localhost')));
   }
   if (app.id === 'funkwhale') {
-    env.push('FUNKWHALE_HOSTNAME=' + (cfg.hostname || 'localhost'));
+    env.push('FUNKWHALE_HOSTNAME=' + (cfg.hostname || srvHost(app.id)));
     env.push('FUNKWHALE_PROTOCOL=https');
     env.push('FUNKWHALE_API_IP=funkwhale-api');
     env.push('FUNKWHALE_API_PORT=5000');
@@ -10492,7 +10626,7 @@ function buildService(app, cfg, g, routed){
   }
   if (app.id === 'bookstack') {
     const dbc = 'mariadb';
-    env.push('APP_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 6875)));
+    env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 6875)));
     env.push('APP_KEY=${BOOKSTACK_APP_KEY}');
     env.push('DB_HOST=' + dbc);
     env.push('DB_PORT=3306');
@@ -10575,7 +10709,7 @@ function buildService(app, cfg, g, routed){
     if (cfg.workers && cfg.workers > 1) env.push('WEB_SERVER_CONCURRENCY=' + cfg.workers);
   }
   if (app.id === 'pelican') {
-    env.push('APP_URL=' + (cfg.url || 'http://localhost:' + (cfg.webport || 8131)));
+    env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 8131)));
     env.push('APP_ENV=production');
     env.push('APP_DEBUG=false');
     env.push('XDG_DATA_HOME=/pelican-data');
@@ -10796,9 +10930,8 @@ const PORT_CANON = ['plex','jellyfin','emby','homeassistant','qbittorrent','tran
 function hostPortsInUse(){
   const used = {};
   Object.keys(state.sel).forEach(id => {
-    const a = byId(id);
-    if (!a || a.host) return;
-    portsOf(a, state.sel[id]).forEach(p => {
+    if (!byId(id)) return;
+    occupiedPorts(id).forEach(p => {
       const key = p.host + '/' + (p.proto || 'tcp');
       (used[key] = used[key] || []).push(id);
     });
@@ -10807,6 +10940,7 @@ function hostPortsInUse(){
 }
 function portMoveCost(id, port, proto, newIds){
   const a = byId(id), cfg = state.sel[id];
+  if (a.host || cfg.hostnet) return null;   // réseau de l'hôte : c'est l'autre app qui se décale
   let best = null;
   (a.fields || []).forEach(f => {
     if (f.type !== 'number' || Number(cfg[f.k]) !== Number(port)) return;
@@ -10923,8 +11057,32 @@ function buildScript(C, M){
   o += 'info "compose : $COMPOSE_PATH"\ninfo "env     : $ENV_PATH"\n';
   const rd = byKey('render');
   if (rd) o += '\n# ' + cmdTitle(rd) + '\n' + rd.code.split('\n').map(l => l.trim() ? l + ' || true' : l).join('\n') + '\n';
+  // GID render réglé dans le générateur pour chaque app GPU, comparé à celui de la machine.
+  {
+    const gids = {};
+    Object.keys(state.sel).forEach(i => { const a = byId(i), c = state.sel[i] || {}; if (a && a.gpu && c.gpu) { const v = String(c.rendergid || 993); (gids[v] = gids[v] || []).push(a.name); } });
+    Object.keys(gids).forEach(v => {
+      o += 'RG="$( (getent group render 2>/dev/null || true) | cut -d: -f3)"\n';
+      o += 'if [ -n "$RG" ] && [ "$RG" != ' + q(v) + ' ]; then echo ' + q(L('⚠ GID du groupe render de cette machine : ', '⚠ This machine\'s render group GID: ')) + '"$RG"' + q(L(', mais le compose utilise ' + v + ' pour ' + gids[v].join(', ') + '. Corrige « GID du groupe render » dans le générateur et retélécharge, sinon l\'accélération matérielle ne marchera pas.', ', but the compose uses ' + v + ' for ' + gids[v].join(', ') + '. Fix "render group GID" in the generator and download again, otherwise hardware acceleration will not work.')) + '; fi\n';
+    });
+  }
 
   prepKeys.forEach(k => { const c = byKey(k); if (c) o += step(cmdTitle(c)) + idem(c.code) + '\n'; });
+  // Fichiers générés à compléter avant le premier démarrage (Ente…). Ceux qui ne se
+  // remplissent qu'après (clés API des *arr : Decluttarr, Kometa…) sont exclus.
+  {
+    const cf = byKey('conffiles'), g0 = G();
+    const lateDirs = Object.keys(REQ_CONF_LATE).map(i => g0.config + '/' + i + '/');
+    const files = cf ? (cf.code.match(/tee\s+(\S+)/g) || []).map(s => s.replace(/^tee\s+/, '')).filter(p => !lateDirs.some(d => p.indexOf(d) === 0)) : [];
+    if (files.length) {
+      o += 'CONF_TODO="$(grep -nE ' + q(TODO) + ' ' + files.join(' ') + ' 2>/dev/null || true)"\n';
+      o += 'if [ -n "$CONF_TODO" ]; then\n';
+      o += '  echo ' + q(L('Valeurs encore à compléter dans les fichiers de configuration :', 'Values still to fill in the configuration files:')) + '\n';
+      o += '  echo "$CONF_TODO"\n';
+      o += '  echo ' + q(L('Complète-les, puis relance le script : rien de ce qui existe ne sera écrasé.', 'Fill them in, then run the script again: nothing that exists will be overwritten.')) + '\n';
+      o += '  exit 1\nfi\n';
+    }
+  }
 
   o += step(L('Mettre en place compose et .env', 'Put compose and .env in place'));
   o += 'sudo mkdir -p "$STACK_DIR"\n';
@@ -10961,7 +11119,6 @@ function buildScript(C, M){
     o += 'if [[ "$ANS" =~ ^[oOyY] ]]; then\n  set +e\n';
     tests.forEach(c => {
       o += "  printf '\\n--- %s ---\\n' " + q(cmdTitle(c)) + '\n';
-      if (c.key === 'killswitch') o += '  echo ' + q(L('(Gluetun va être arrêté quelques secondes, puis redémarré.)', '(Gluetun will be stopped for a few seconds, then restarted.)')) + '\n';
       o += c.code.split('\n').map(l => '  ' + l.replace(/^docker /, '$DOCKER ')).join('\n') + '\n';
     });
     o += '  cd "$STACK_DIR"\n  set -e\nfi\n';
@@ -10995,6 +11152,7 @@ function build(){
   const g = G();
   const ids = Object.keys(state.sel);
   const notices = [];
+  window.__lhApps = new Set();
 
   if (!ids.length) {
     const empty = t('out.emptyCode');
@@ -11019,27 +11177,22 @@ function build(){
   const routedIds = ids.filter(id => { const a = byId(id); return a.vpn && state.sel[id].__vpn; });
 
   // Ports de Gluetun = les siens + ceux des conteneurs routés
+  // Ports de Gluetun = ceux des conteneurs routés, port BitTorrent excepté (il passe par le tunnel).
   const gluetunPorts = [];
-  routedIds.forEach(id => { portsOf(byId(id), state.sel[id]).forEach(p => gluetunPorts.push(p)); });
+  routedIds.forEach(id => { vpnPorts(byId(id), state.sel[id]).forEach(p => gluetunPorts.push(p)); });
 
-  // Détection des conflits de ports
-  const used = {};
+  // Détection des conflits de ports : réseau de l'hôte et conteneurs routés compris.
+  const used = {}, webUrls = {};
   const conflicts = [];
   ids.forEach(id => {
     const a = byId(id);
-    if (a.host) return;
-    const isRouted = routedIds.includes(id);
-    const list = isRouted ? [] : portsOf(a, state.sel[id]);
-    list.forEach(p => {
+    const label = routedIds.includes(id) ? a.name + ' (Gluetun)' : a.name;
+    occupiedPorts(id).forEach(p => {
       const key = p.host + '/' + (p.proto || 'tcp');
-      if (used[key]) conflicts.push({ port: p.host, a: used[key], b: a.name });
-      else used[key] = a.name;
+      if (used[key]) conflicts.push({ port: p.host, a: used[key], b: label });
+      else used[key] = label;
+      if (p.web && !webUrls[p.host]) webUrls[p.host] = a.name;
     });
-  });
-  gluetunPorts.forEach(p => {
-    const key = p.host + '/' + (p.proto || 'tcp');
-    if (used[key]) conflicts.push({ port: p.host, a: used[key], b: 'Gluetun' });
-    else used[key] = 'Gluetun';
   });
 
   // ── Avertissements ──
@@ -11077,6 +11230,9 @@ function build(){
     }
   }
   { const dn = dspNotice(); if (dn) notices.push(['info', dn]); }
+  portfwNotices().forEach(n => notices.push(n));
+  { const sn = sockNotice(); if (sn) notices.push(['info', sn]); }
+  { const pn = pangolinNotice(); if (pn) notices.push(['warn', pn]); }
 
   (window.__portMoves || []).filter(x => state.sel[x.id] && Number(state.sel[x.id][x.k]) === Number(x.to)).forEach(x => {
     notices.push(['info', tf('nt.portMoved.0', '<strong>Port déplacé automatiquement :</strong> ') + byId(x.id).name + ' ' + x.from + ' → ' + x.to + tf('nt.portMoved.1', ' (conflit avec une autre app). Modifiable dans sa fiche.')]);
@@ -11749,23 +11905,26 @@ function build(){
   const extraDirs = Object.keys(dataSubs).sort();
 
   add('dirs', "Créer l'arborescence des médias",
-    'sudo mkdir -p ' + g.data + '/torrents/{incomplete,books,comics,movies,music,tv' + (state.sel['cross-seed'] ? ',cross-seed' : '') + '}\n' +
-    'sudo mkdir -p ' + g.data + '/media/{audiobooks,books,comics,manga,movies,music,tv}\n' +
-    (extraDirs.length ? 'sudo mkdir -p ' + g.data + (extraDirs.length > 1 ? '/{' + extraDirs.join(',') + '}' : '/' + extraDirs[0]) + '\n' : '') +
-    (state.sel.calibreweb ? 'sudo mkdir -p ' + g.data + '/media/books/{calibre-library,cwa-ingest}\n' : '') +
-    (state.sel.kapowarr ? 'sudo mkdir -p ' + g.data + '/torrents/kapowarr\n' : '') +
-    'sudo chown -R ' + g.puid + ':' + g.pgid + ' ' + g.data + '\n' +
-    'sudo chmod -R 775 ' + g.data);
+    MKD_FN + tf('gen.k.mkd', '   # crée les dossiers manquants, sans toucher à ceux qui existent') + '\n' +
+    'mkd ' + g.puid + ':' + g.pgid + ' ' + g.data + '/torrents/{incomplete,books,comics,movies,music,tv' + (state.sel['cross-seed'] ? ',cross-seed' : '') + '}\n' +
+    'mkd ' + g.puid + ':' + g.pgid + ' ' + g.data + '/media/{audiobooks,books,comics,manga,movies,music,tv}\n' +
+    (extraDirs.length ? 'mkd ' + g.puid + ':' + g.pgid + ' ' + g.data + (extraDirs.length > 1 ? '/{' + extraDirs.join(',') + '}' : '/' + extraDirs[0]) + '\n' : '') +
+    (state.sel.calibreweb ? 'mkd ' + g.puid + ':' + g.pgid + ' ' + g.data + '/media/books/{calibre-library,cwa-ingest}\n' : '') +
+    (state.sel.kapowarr ? 'mkd ' + g.puid + ':' + g.pgid + ' ' + g.data + '/torrents/kapowarr\n' : ''));
 
-  add('config', "Créer les dossiers de configuration",
-    'sudo mkdir -p ' + dir + '\n' +
-    'sudo chown -R ' + g.puid + ':' + g.pgid + ' ' + dir + tf('gen.k.confdir', '   # pour déposer/éditer les fichiers sans sudo\n') +
-    (cfgDirs ? 'sudo mkdir -p ' + g.config + '/' + cfgDirs + '\n' : '') +
-    (state.sel['cross-seed'] ? 'sudo mkdir -p ' + g.config + '/cross-seed/cross-seeds\n' : '') +
-    'sudo chown -R ' + g.puid + ':' + g.pgid + ' ' + g.config +
-    // TeamSpeak 6 tourne en 9987:9987 et non en PUID/PGID : sans ce chown il crashe
-    // en boucle sur « Failed to create log directory ». Doit passer APRES le chown global.
-    (state.sel.teamspeak6 ? tf('gen.k.ts6uid', '\nsudo chown -R 9987:9987 ') + g.config + '/teamspeak6' : ''));
+  {
+    const own = g.puid + ':' + g.pgid;
+    const appDirs = cfgList.filter(d => !DB_DIR_RE.test(d) && d !== 'teamspeak6').map(d => g.config + '/' + d);
+    const dbDirs = cfgList.filter(d => DB_DIR_RE.test(d)).map(d => g.config + '/' + d);
+    add('config', "Créer les dossiers de configuration",
+      MKD_FN + tf('gen.k.mkd', '   # crée les dossiers manquants, sans toucher à ceux qui existent') + '\n' +
+      'mkd ' + own + ' ' + dir + tf('gen.k.confdir', '   # pour déposer/éditer les fichiers sans sudo') + '\n' +
+      'mkd ' + own + ' ' + g.config + (appDirs.length ? ' ' + appDirs.join(' ') : '') + '\n' +
+      (state.sel['cross-seed'] ? 'mkd ' + own + ' ' + g.config + '/cross-seed/cross-seeds\n' : '') +
+      (dbDirs.length ? 'sudo mkdir -p ' + dbDirs.join(' ') + tf('gen.k.dbdirs', '   # bases de données : leur image fixe elle-même le propriétaire') + '\n' : '') +
+      // TeamSpeak 6 tourne en 9987:9987 et non en PUID/PGID, sinon il crashe sur « Failed to create log directory ».
+      (state.sel.teamspeak6 ? 'mkd 9987:9987 ' + g.config + '/teamspeak6\n' : ''));
+  }
 
   const pgDbs = pgAppDbs(), myDbs = myAppDbs();
   if ((state.sel.postgres && pgDbs.length) || (state.sel.mariadb && myDbs.length)) {
@@ -11784,7 +11943,6 @@ function build(){
       myDbs.forEach(n => { sdb += 'CREATE DATABASE IF NOT EXISTS ' + n + ";\nGRANT ALL PRIVILEGES ON " + n + ".* TO '" + usr + "'@'%';\n"; });
       sdb += 'FLUSH PRIVILEGES;\nSQL\n';
     }
-    sdb += 'sudo chown -R ' + g.puid + ':' + g.pgid + ' ' + g.config;
     add('initdb', "Préparer la création automatique des bases", sdb);
   }
 
@@ -11794,7 +11952,6 @@ function build(){
       sg += 'sudo mkdir -p ' + g.config + '/invidious-repo\n';
       sg += 'sudo git clone --depth 1 https://github.com/iv-org/invidious ' + g.config + '/invidious-repo\n';
     }
-    sg += 'sudo chown -R ' + g.puid + ':' + g.pgid + ' ' + g.config;
     add('clonerepo', "Cloner le dépôt applicatif (code monté depuis l'hôte, pas embarqué dans l'image)", sg);
   }
 
@@ -11937,7 +12094,7 @@ function build(){
       sc += '    disable_user_create_org: false\n    allow_raw_resources: true\n';
       sc += 'CONF\n\n';
       sc += "cat <<'CONF' | sudo tee " + P + '/traefik/traefik_config.yml >/dev/null\n';
-      sc += 'api:\n  insecure: true\n  dashboard: true\n\n';
+      sc += 'api:\n  insecure: false\n  dashboard: true\n\n';   // API de Traefik non exposée : Pangolin n'en a pas besoin
       sc += 'providers:\n  http:\n    endpoint: "http://pangolin:3001/api/v1/traefik-config"\n    pollInterval: "5s"\n';
       sc += '  file:\n    filename: "/etc/traefik/dynamic_config.yml"\n\n';
       sc += 'experimental:\n  plugins:\n    badger:\n      moduleName: "github.com/fosrl/badger"\n      version: "v1.4.0"\n\n';
@@ -12151,7 +12308,14 @@ function build(){
       sc += 'CONF\n';
     }
     if (sc) {
-      sc += 'sudo chown -R ' + g.puid + ':' + g.pgid + ' ' + g.config;
+      const own = g.puid + ':' + g.pgid;
+      const files = [];
+      sc = sc.split('\n').map(l => {
+        const t = l.match(/^\s*cat\s+<<-?\s*'?\w+'?\s*\|\s*sudo\s+tee\s+(\S+)/) || l.match(/^\s*sudo\s+wget\s+-qO\s+(\S+)\s/);
+        if (t && files.indexOf(t[1]) < 0) files.push(t[1]);
+        return l.replace(/^sudo mkdir -p /, 'mkd ' + own + ' ');
+      }).join('\n');
+      sc = MKD_FN + '\n' + sc + (files.length ? 'sudo chown ' + own + ' ' + files.join(' ') : '');
       add('conffiles', "Générer les fichiers de configuration requis au premier démarrage", sc);
     }
   }
@@ -12188,20 +12352,22 @@ function build(){
     'docker exec gluetun sh -c "wget -qO- https://ipinfo.io/ip"\n' +
     tf('gen.k.vpnip', '#  → doit afficher une IP du VPN, jamais la tienne.'));
 
-  if (gluetunOn && routedIds.length) add('killswitch', "Vérifier le kill switch",
-    'docker stop gluetun\n' +
-    'docker exec ' + routedIds[0] + ' sh -c "wget -qO- --timeout=5 https://ipinfo.io/ip"\n' +
-    tf('gen.k.killswitch', '#  → doit ÉCHOUER. Si ça répond, ta configuration fuit.\n') +
-    'docker start gluetun');
+  // Comparaison d'IP, sans arrêter Gluetun : un conteneur en network_mode: service:gluetun
+  // perd son réseau quand Gluetun redémarre, jusqu'à son propre redémarrage.
+  if (gluetunOn && routedIds.length) add('killswitch', "Vérifier que le client passe par le VPN",
+    'docker exec gluetun wget -qO- https://ipinfo.io/ip; echo "  ← Gluetun"\n' +
+    'docker exec ' + routedIds[0] + ' sh -c "wget -qO- --timeout=10 https://ipinfo.io/ip"; echo "  ← ' + routedIds[0] + '"\n' +
+    'curl -s https://ipinfo.io/ip; echo "  ← ' + tf('gen.k.myip', 'ton IP publique') + '"\n' +
+    tf('gen.k.killswitch', '#  → les deux premières IP doivent être identiques, et différentes de ton IP publique. Gluetun n\'est jamais arrêté.'));
 
   if (gpuApp) add('gpu', "Vérifier le transcodage matériel",
     'docker exec ' + gpuApp + ' ls -l /dev/dri\n' +
     (gpuApp === 'jellyfin' ? 'docker exec jellyfin /usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128\n' : '') +
     tf('gen.k.gpu', '#  → doit lister VAProfileHEVCMain10, VAProfileH264High…'));
 
-  const urls = Object.keys(used).sort((a, b) => Number(a) - Number(b))
-    .filter(k => !k.endsWith('/udp'))
-    .map(k => tf('gen.k.nasip', '#   http://<ip-du-nas>:') + k.split('/')[0] + '  →  ' + used[k]);
+  // Uniquement les vraies interfaces web (ni bases, ni DNS, ni ports BitTorrent ou WireGuard).
+  const urls = Object.keys(webUrls).sort((a, b) => Number(a) - Number(b))
+    .map(k => tf('gen.k.nasip', '#   http://<ip-du-nas>:') + k + '  →  ' + webUrls[k]);
   if (urls.length) add('urls', "Interfaces web à ouvrir", urls.join('\n'));
 
   window.__cmds = C;
@@ -12247,6 +12413,9 @@ function build(){
   // Compose invalide (depends_on / network_mode vers un service absent) : téléchargement bloqué.
   setDlBlock((routedIds.length && !gluetunOn) || Object.keys(missing).length > 0);
 
+  if (window.__lhApps && window.__lhApps.size) notices.push(['warn', tf('nt.srvHost.0', '<strong>Adresse du serveur non renseignée.</strong> ')
+    + [...window.__lhApps].map(i => (byId(i) || {}).name || i).join(', ')
+    + (window.__lhApps.size > 1 ? tf('nt.srvHost.1', ' ne seraient joignables que depuis le serveur lui-même (localhost). Indique son IP ou son domaine dans <b>Tes réglages</b>.') : tf('nt.srvHost.1s', ' ne serait joignable que depuis le serveur lui-même (localhost). Indique son IP ou son domaine dans <b>Tes réglages</b>.'))]);
   const nBlock = notices.filter(n => n[0] !== 'info');
   const nInfo  = notices.filter(n => n[0] === 'info');
   let nh = nBlock.map(n => '<div class="notice ' + n[0] + '">' + n[1] + '</div>').join('');
@@ -12778,7 +12947,7 @@ function ghPrompt(){
   if (ghToken) prefetchAllStars();
 }
 
-document.querySelectorAll('#g_puid,#g_pgid,#g_umask,#g_tz,#g_restart,#g_data,#g_config,#g_net,#g_lan,#g_extnet')
+document.querySelectorAll('#g_puid,#g_pgid,#g_umask,#g_tz,#g_restart,#g_data,#g_config,#g_net,#g_lan,#g_extnet,#g_host,#g_stack')
   .forEach(el => { el.oninput = build; el.onchange = build; });
 
 $('#custImpFile').onchange = ev => {
@@ -12940,9 +13109,11 @@ if (ghToken) prefetchAllStars();
     const groups = {}; zones.forEach(z => { const r = z.includes('/') ? z.split('/')[0] : 'Autre'; (groups[r] = groups[r] || []).push(z); });
     const tzSel = '<select data-g="tz">' + Object.keys(groups).sort().map(r => '<optgroup label="' + esc(r) + '">' + groups[r].map(z => '<option value="' + esc(z) + '"' + (z === g.tz ? ' selected' : '') + '>' + esc(z.replace(/_/g, ' ')) + '</option>').join('') + '</optgroup>').join('') + '</select>';
     const tipH = html => ' <span class="xp-i" tabindex="0" aria-label="' + esc(String(html).replace(/<[^>]+>/g, '')) + '">i<span class="xp-tipb">' + html + '</span></span>';
-    const f = (k, label, val, help, wide) => '<div class="xp-field' + (wide ? ' wide' : '') + '"><label>' + label + tipH(help) + '</label><input data-g="' + k + '" value="' + esc(val) + '"' + (k === 'tz' ? ' list="xpTz"' : '') + '></div>';
+    const f = (k, label, val, help, wide) => '<div class="xp-field' + (wide ? ' wide' : '') + '"><label>' + label + tipH(help) + '</label><input data-g="' + k + '" value="' + esc(val) + '"' + (k === 'host' ? ' placeholder="' + L('ex. 192.168.1.20 ou nas.mondomaine.fr', 'e.g. 192.168.1.20 or nas.mydomain.com') + '"' : '') + (k === 'tz' ? ' list="xpTz"' : '') + '></div>';
     return '<section class="xp-sec" data-sec="set">' + head(L('Tes réglages :', 'Your settings:'), L('Les valeurs par défaut conviennent à la plupart des installations. Modifie-les seulement si tu sais pourquoi.', 'The defaults suit most setups. Only change them if you know why.'))
       + '<div class="xp-form">'
+      + f('host', L('Adresse du serveur (IP ou domaine)', 'Server address (IP or domain)'), g.host, L('Sert aux URL d\'accès de certaines apps (Immich, Arcane, SearXNG…). Ex. <code>192.168.1.20</code> ou <code>nas.mondomaine.fr</code>. Où la trouver : ', 'Used for some apps\' access URLs (Immich, Arcane, SearXNG…). E.g. <code>192.168.1.20</code> or <code>nas.mydomain.com</code>. Where to find it: ') + osFind().ip, true)
+      + f('stack', L('Dossier de la pile', 'Stack folder'), g.stack || osPaths().stack, L('Où vont <code>docker-compose.yml</code> et <code>.env</code> sur le serveur. Une pile prête à l\'emploi y crée son sous-dossier.', 'Where <code>docker-compose.yml</code> and <code>.env</code> go on the server. A ready-made stack creates its own subfolder there.'), true)
       + f('puid', 'PUID', g.puid, L('Ton identifiant utilisateur : commande <code>id -u</code>.', 'Your user id: <code>id -u</code>.') + rec(P.puid))
       + f('pgid', 'PGID', g.pgid, L('Ton groupe : commande <code>id -g</code>.', 'Your group: <code>id -g</code>.') + rec(P.pgid))
       + f('umask', 'UMASK', g.umask, L('Droits des fichiers créés : <code>002</code> en général, <code>000</code> sur Unraid.', 'Permissions of created files: <code>002</code> usually, <code>000</code> on Unraid.'))
@@ -13096,6 +13267,7 @@ if (ghToken) prefetchAllStars();
       h += '<div class="xp-alert ' + (n.classList.contains('err') ? 'err' : 'warn') + '">' + n.innerHTML + '</div>';
     });
     { const dn = dspNotice(); if (dn) h += '<div class="xp-alert info">' + dn + '</div>'; }
+    { const sn = sockNotice(); if (sn) h += '<div class="xp-alert info">' + sn + '</div>'; }
     if (!keys && !document.querySelector('#notices > .notice.err')) h += '<div class="xp-alert ok">' + L('Tout est cohérent : tu peux télécharger.', 'Everything is consistent: you can download.') + '</div>';
     h += '<div class="xp-next"><button type="button" class="xp-btn dark" id="xpDl">' + L('Télécharger mes 3 fichiers', 'Download my 3 files') + '</button>'
       + '<button type="button" class="xp-btn ok" data-go="guide">' + L('Guide d\'installation', 'Installation guide') + '</button></div>';
