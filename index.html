@@ -1331,7 +1331,7 @@ const APPS = [
     { k:'gpu', label:'Passer l\'iGPU au conteneur (transcodage matériel)', type:'check', def:true },
     { k:'rendergid', label:'GID du groupe render de l\'hôte', type:'number', def:993, showIf:'gpu', help:'Relève-le avec : getent group render' },
     { k:'tmpfs', label:'Cache de transcodage en RAM', type:'check', def:true, help:"Évite d'user le SSD avec des dizaines de Go d'écritures temporaires." },
-    { k:'tmpfssize', label:'Taille du cache RAM (Go)', type:'number', def:8, showIf:'tmpfs' }
+    { k:'tmpfssize', label:'Taille du cache RAM (Go)', type:'number', def:4, showIf:'tmpfs' }
   ]
 },
 {
@@ -1988,7 +1988,7 @@ const APPS = [
     { k:'info', label:'Infos du démon (INFO)', type:'check', def:false, help:"Version, nombre de conteneurs, ressources de l'hôte." },
     { k:'restarts', label:'Autoriser les redémarrages (ALLOW_RESTARTS)', type:'check', def:false, help:"Permet d'arrêter et de relancer des conteneurs depuis une app." },
     { k:'post', label:'Écriture (POST)', type:'check', def:false, help:"Critique : sans lui, l'API est en lecture seule. À n'activer que si une app doit modifier des conteneurs (Watchtower par exemple)." },
-    { k:'privileged', label:'Mode privilégié', type:'check', def:true, help:"Recommandé par le projet : sous SELinux ou AppArmor, l'accès au socket est sinon bloqué." }
+    { k:'privileged', label:'Mode privilégié', type:'check', def:false, help:"Uniquement sous SELinux (Fedora, RHEL) : sans lui, l'accès au socket y est bloqué. Inutile ailleurs." }
   ]
 },
 {
@@ -6366,6 +6366,7 @@ en: {
   "s.Sinon l'interface est ouverte à quiconque atteint le port. Identifiants par défaut : admin / stirling.": "Otherwise the UI is open to anyone who reaches the port. Default credentials: admin / stirling.",
   "s.Sinon un conteneur Memcached dédié (yopass-memcached) est ajouté. Nécessite que Redis ou Valkey soit sélectionné.": "Otherwise a dedicated Memcached container (yopass-memcached) is added. Requires Redis or Valkey to be selected.",
   "s.ProtonVPN et PIA : port obtenu automatiquement, et transmis à qBittorrent s'il est routé. AirVPN, Windscribe ou « custom » : port réservé dans ton espace client, à indiquer ci-dessous. Mullvad, NordVPN, Surfshark et IVPN n'en proposent pas. Chez ProtonVPN, la configuration WireGuard doit avoir été générée avec l'option NAT-PMP activée.": "ProtonVPN and PIA: port obtained automatically, and passed to qBittorrent if it is routed. AirVPN, Windscribe or \"custom\": port reserved in your client area, to enter below. Mullvad, NordVPN, Surfshark and IVPN do not offer it. With ProtonVPN, the WireGuard configuration must have been generated with NAT-PMP enabled.",
+  "s.Uniquement sous SELinux (Fedora, RHEL) : sans lui, l'accès au socket y est bloqué. Inutile ailleurs.": "Only under SELinux (Fedora, RHEL): without it, socket access is blocked there. Useless elsewhere.",
   "s.Port redirigé (fournisseur)": "Forwarded port (provider)",
   "s.AirVPN, Windscribe, « custom » : le port réservé chez ton fournisseur. Gluetun l'ouvre dans son pare-feu. Mets le même comme port d'écoute du client torrent. Inutile pour ProtonVPN et PIA.": "AirVPN, Windscribe, \"custom\": the port reserved with your provider. Gluetun opens it in its firewall. Use the same one as the torrent client's listening port. Not needed for ProtonVPN and PIA.",
   "s.Synchronise abonnements et positions d'écoute avec les apps compatibles GPodder (AntennaPod…).": "Syncs subscriptions and playback positions with GPodder-compatible apps (AntennaPod…).",
@@ -8898,6 +8899,12 @@ function portfwNotices(){
   }
   return out;
 }
+/* GID du groupe render, si au moins une app monte /dev/dri avec group_add. */
+function renderGid(){
+  const s = state.sel || {};
+  const ids = Object.keys(s).filter(i => { const a = byId(i), c = s[i] || {}; return a && ((a.gpu && c.gpu && !(a.nvidia && c.gputype === 'nvidia')) || (a.nvidia && (c.gputype === 'intel-sycl' || c.gputype === 'amd-rocm'))); });
+  return ids.length ? String(s[ids[0]].rendergid || 993) : '';
+}
 function osPaths(os){ return OS_PATHS[os === undefined ? state.os : os] || OS_PATHS.debian; }
 /* Dossier de la pile : le même pour les commandes, le script et le guide. */
 function stackDir(){
@@ -10807,13 +10814,13 @@ function buildService(app, cfg, g, routed){
     R('    devices:');
     R('      - /dev/dri:/dev/dri');
     R('    group_add:');
-    R('      - "' + (cfg.rendergid || 993) + '"');
+    R('      - "${RENDER_GID}"');
   }
   if (app.nvidia && cfg.gputype === 'intel-sycl') {
     R('    devices:');
     R('      - /dev/dri:/dev/dri');
     R('    group_add:');
-    R('      - "' + (cfg.rendergid || 993) + '"');
+    R('      - "${RENDER_GID}"');
   }
   // AMD ROCm : /dev/kfd (Kernel Fusion Driver) en plus de /dev/dri, sinon le GPU
   // n'est pas vu du tout. Groupes video + render côté hôte.
@@ -10823,7 +10830,7 @@ function buildService(app, cfg, g, routed){
     R('      - /dev/dri:/dev/dri');
     R('    group_add:');
     R('      - "video"');
-    R('      - "' + (cfg.rendergid || 993) + '"');
+    R('      - "${RENDER_GID}"');
   }
 
   // Volumes
@@ -11008,6 +11015,7 @@ function buildScript(C, M){
         out.push(hd[1], 'else info ' + q(L('déjà présent, conservé : ', 'already there, kept: ') + hd[2]) + '; fi');
         continue;
       }
+      if (/^\s*mkd\(\)\{/.test(l)) continue;   // déjà défini en tête du script
       const gc = l.match(/^(\s*)(sudo\s+)?git clone .* (\S+)\s*$/);
       if (gc) { out.push(gc[1] + '[ -d ' + gc[3] + '/.git ] || ' + l.trim()); continue; }
       const wg = l.match(/^(\s*)(sudo\s+)?wget\s+-qO\s+(\S+)\s/);
@@ -11036,10 +11044,20 @@ function buildScript(C, M){
   o += 'SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n';
   o += "step(){ printf '\\n\\033[1;34m==> %s\\033[0m\\n' \"$*\"; }\n";
   o += "info(){ printf '    %s\\n' \"$*\"; }\n";
+  o += MKD_FN + '\n';
   o += "find_file(){ for d in \"$SRC_DIR\" \"$STACK_DIR\"; do [ -f \"$d/$1\" ] && { echo \"$d/$1\"; return 0; }; done; return 1; }\n";
 
   o += step(L('Vérifications préalables', 'Preliminary checks'));
-  o += 'command -v docker >/dev/null || { echo ' + q(L("Docker n'est pas installé : curl -fsSL https://get.docker.com | sh", 'Docker is not installed: curl -fsSL https://get.docker.com | sh')) + '; exit 1; }\n';
+  const noDocker = {
+    omv: L("Docker n'est pas installé : OMV → Système → omv-extras, active le dépôt Docker, puis installe-le.", 'Docker is not installed: OMV → System → omv-extras, enable the Docker repo, then install it.'),
+    truenas: L("Docker n'est pas actif : TrueNAS → Apps → Configuration, choisis le pool des applications.", 'Docker is not active: TrueNAS → Apps → Configuration, choose the apps pool.'),
+    unraid: L("Docker n'est pas actif : Unraid → Settings → Docker → Enable Docker.", 'Docker is not active: Unraid → Settings → Docker → Enable Docker.'),
+    synology: L("Docker n'est pas installé : installe Container Manager depuis le Centre de paquets.", 'Docker is not installed: install Container Manager from the Package Center.'),
+    zimaos: L("Docker n'est pas actif : il est intégré à ZimaOS, redémarre la machine.", 'Docker is not active: it is built into ZimaOS, restart the machine.'),
+    windows: L("Docker n'est pas installé : installe Docker Desktop et active l'intégration WSL.", 'Docker is not installed: install Docker Desktop and enable WSL integration.'),
+    macos: L("Docker n'est pas installé : installe Docker Desktop (ou OrbStack).", 'Docker is not installed: install Docker Desktop (or OrbStack).')
+  }[state.os] || L("Docker n'est pas installé : curl -fsSL https://get.docker.com | sh", 'Docker is not installed: curl -fsSL https://get.docker.com | sh');
+  o += 'command -v docker >/dev/null || { echo ' + q(noDocker) + '; exit 1; }\n';
   o += 'docker compose version >/dev/null 2>&1 || { echo ' + q(L('Le plugin « docker compose » est absent.', 'The "docker compose" plugin is missing.')) + '; exit 1; }\n';
   o += 'DOCKER="docker"; docker info >/dev/null 2>&1 || DOCKER="sudo docker"\n';
   o += 'COMPOSE_PATH="$(find_file "$COMPOSE_SRC" || find_file "$COMPOSE_DST" || true)"\n';
@@ -11053,19 +11071,21 @@ function buildScript(C, M){
   o += '  echo "$TODO_LEFT"\n';
   o += '  echo ' + q(L('Complète-les (bouton « Générer toutes les clés manquantes » dans Finalise ta pile, ou à la main), puis relance.', 'Fill them in (the "Generate all missing keys" button in Finish your stack, or by hand), then run again.')) + '\n';
   o += '  exit 1\nfi\n';
-  o += 'case ' + q(M.dir + ' ' + G().config + ' ' + G().data) + ' in *XXXX*|*/POOL/*) echo ' + q(L('Chemins à compléter : remplace XXXX ou POOL dans Tes réglages, puis retélécharge les fichiers. OMV : ls -d /srv/dev-disk-by-uuid-*  TrueNAS : sudo zpool list', 'Paths to complete: replace XXXX or POOL in Your settings, then download the files again. OMV: ls -d /srv/dev-disk-by-uuid-*  TrueNAS: sudo zpool list')) + '; exit 1;; esac\n';
+  if (pathTodo()) o += 'case ' + q(M.dir + ' ' + G().config + ' ' + G().data) + ' in *XXXX*|*/POOL/*) echo ' + q(L('Chemins à compléter : remplace XXXX ou POOL dans Tes réglages, puis retélécharge les fichiers. OMV : ls -d /srv/dev-disk-by-uuid-*  TrueNAS : sudo zpool list', 'Paths to complete: replace XXXX or POOL in Your settings, then download the files again. OMV: ls -d /srv/dev-disk-by-uuid-*  TrueNAS: sudo zpool list')) + '; exit 1;; esac\n';
+  o += 'DOM_LEFT="$(grep -nE ' + q('mondomaine\\.fr|mydomain\\.com') + ' "$COMPOSE_PATH" "$ENV_PATH" || true)"\n';
+  o += 'if [ -n "$DOM_LEFT" ]; then\n  echo ' + q(L('Domaine d\'exemple encore présent, remplace-le par le tien dans le générateur puis retélécharge :', 'Example domain still present, replace it with yours in the generator then download again:')) + '\n  echo "$DOM_LEFT"\n  exit 1\nfi\n';
+  if (!['windows', 'macos'].includes(state.os)) {
+    // Disque de données non monté : tout serait créé sur le disque système, sans erreur.
+    o += 'd=' + q(G().data) + '; while [ ! -e "$d" ]; do d="$(dirname "$d")"; done\n';
+    o += 'if [ "$(df -P "$d" | awk \'NR==2{print $6}\')" = "/" ]; then\n';
+    o += '  echo ' + q(L('⚠ ' + G().data + ' est sur le disque système : aucun disque de données n\'y est monté.', '⚠ ' + G().data + ' is on the system disk: no data disk is mounted there.')) + '\n';
+    o += '  ANS=o; if [ -t 0 ]; then read -r -p ' + q(L('Continuer quand même ? [o/N] ', 'Continue anyway? [y/N] ')) + ' ANS || true; fi\n';
+    o += '  [[ "$ANS" =~ ^[oOyY] ]] || exit 1\nfi\n';
+  }
   o += 'info "compose : $COMPOSE_PATH"\ninfo "env     : $ENV_PATH"\n';
   const rd = byKey('render');
   if (rd) o += '\n# ' + cmdTitle(rd) + '\n' + rd.code.split('\n').map(l => l.trim() ? l + ' || true' : l).join('\n') + '\n';
-  // GID render réglé dans le générateur pour chaque app GPU, comparé à celui de la machine.
-  {
-    const gids = {};
-    Object.keys(state.sel).forEach(i => { const a = byId(i), c = state.sel[i] || {}; if (a && a.gpu && c.gpu) { const v = String(c.rendergid || 993); (gids[v] = gids[v] || []).push(a.name); } });
-    Object.keys(gids).forEach(v => {
-      o += 'RG="$( (getent group render 2>/dev/null || true) | cut -d: -f3)"\n';
-      o += 'if [ -n "$RG" ] && [ "$RG" != ' + q(v) + ' ]; then echo ' + q(L('⚠ GID du groupe render de cette machine : ', '⚠ This machine\'s render group GID: ')) + '"$RG"' + q(L(', mais le compose utilise ' + v + ' pour ' + gids[v].join(', ') + '. Corrige « GID du groupe render » dans le générateur et retélécharge, sinon l\'accélération matérielle ne marchera pas.', ', but the compose uses ' + v + ' for ' + gids[v].join(', ') + '. Fix "render group GID" in the generator and download again, otherwise hardware acceleration will not work.')) + '; fi\n';
-    });
-  }
+
 
   prepKeys.forEach(k => { const c = byKey(k); if (c) o += step(cmdTitle(c)) + idem(c.code) + '\n'; });
   // Fichiers générés à compléter avant le premier démarrage (Ente…). Ceux qui ne se
@@ -11075,7 +11095,7 @@ function buildScript(C, M){
     const lateDirs = Object.keys(REQ_CONF_LATE).map(i => g0.config + '/' + i + '/');
     const files = cf ? (cf.code.match(/tee\s+(\S+)/g) || []).map(s => s.replace(/^tee\s+/, '')).filter(p => !lateDirs.some(d => p.indexOf(d) === 0)) : [];
     if (files.length) {
-      o += 'CONF_TODO="$(grep -nE ' + q(TODO) + ' ' + files.join(' ') + ' 2>/dev/null || true)"\n';
+      o += 'CONF_TODO="$(grep -nE ' + q(TODO + '|mondomaine\\.fr|mydomain\\.com') + ' ' + files.join(' ') + ' 2>/dev/null || true)"\n';
       o += 'if [ -n "$CONF_TODO" ]; then\n';
       o += '  echo ' + q(L('Valeurs encore à compléter dans les fichiers de configuration :', 'Values still to fill in the configuration files:')) + '\n';
       o += '  echo "$CONF_TODO"\n';
@@ -11090,6 +11110,10 @@ function buildScript(C, M){
   o += '[ "$ENV_PATH" = "$STACK_DIR/.env" ] || sudo cp "$ENV_PATH" "$STACK_DIR/.env"\n';
   o += 'sudo chown "$(id -u):$(id -g)" "$STACK_DIR/$COMPOSE_DST" "$STACK_DIR/.env"\n';
   o += 'chmod 600 "$STACK_DIR/.env"\n';
+  if (renderGid()) {
+    o += 'RG="$( (getent group render 2>/dev/null || true) | cut -d: -f3)"\n';
+    o += 'if [ -n "$RG" ] && ! grep -qx "RENDER_GID=$RG" "$STACK_DIR/.env"; then sed -i "s/^RENDER_GID=[0-9]*/RENDER_GID=$RG/" "$STACK_DIR/.env"; info ' + q(L('GID du groupe render de cette machine écrit dans .env : ', 'This machine\'s render group GID written to .env: ')) + '"$RG"; fi\n';
+  }
   o += 'cd "$STACK_DIR"\n';
 
   o += step(L('Démarrer la pile', 'Start the stack'));
@@ -11129,6 +11153,17 @@ function buildScript(C, M){
     o += 'echo ' + q(L('Clés API à renseigner dans ', 'API keys to fill in ')) + '"$STACK_DIR/.env"\' :\'\n';
     lateEnvKeys().forEach(x => { o += 'echo ' + q('  ' + x.k + '  ←  ' + lateWhere(x, false).replace(/&gt;/g, '>')) + '\n'; });
     o += 'echo ' + q(L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose up -d') + '\n';
+  }
+  {
+    const cf = byKey('conffiles'), g0 = G();
+    const lateIds = Object.keys(REQ_CONF_LATE).filter(i => state.sel[i]);
+    const lateFiles = cf ? (cf.code.match(/tee\s+(\S+)/g) || []).map(s => s.replace(/^tee\s+/, '')).filter(p => lateIds.some(i => p.indexOf(g0.config + '/' + i + '/') === 0)) : [];
+    if (lateFiles.length) {
+      if (!lateK.length) o += step(L('À faire après ce premier démarrage', 'To do after this first start'));
+      o += 'echo ' + q(L('Clés API à renseigner (' + TODO + ') une fois les applis configurées, sinon ces conteneurs redémarrent en boucle :', 'API keys to fill in (' + TODO + ') once the apps are set up, otherwise these containers keep restarting:')) + '\n';
+      lateFiles.forEach(p => { o += 'echo ' + q('  ' + p) + '\n'; });
+      o += 'echo ' + q(L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose restart ' + lateIds.join(' ')) + '\n';
+    }
   }
   const urls = byKey('urls');
   o += step(L('Terminé', 'Done'));
@@ -11370,7 +11405,7 @@ function build(){
   if (state.sel.swag && state.sel.crowdsec) {
     notices.push(['info', tf('nt.swagCrowdsec.0', '<strong>SWAG + CrowdSec</strong> : coche « Désactiver fail2ban » côté SWAG.')]);
   }
-  if (state.sel.pangolin) {
+  if (state.sel.pangolin && !pangolinNotice()) {
     notices.push(['warn', tf('nt.pangolin.0', '<strong>Pangolin se déploie sur ton VPS, pas sur ton NAS.</strong> Son installateur officiel monte Pangolin, Gerbil et Traefik ensemble. Côté maison, c\'est le conteneur <strong>Newt</strong> qu\'il te faut - il est dans la catégorie Réseau.')]);
   }
   if (state.sel.termix && state.sel.termix.remotedesktop && state.sel.guacamole) {
@@ -11497,6 +11532,7 @@ function build(){
   e += 'TZ=' + g.tz + '\n';
   e += 'DATA_ROOT=' + g.data + '\n';
   e += 'CONFIG_ROOT=' + g.config + '\n';
+  { const rg = renderGid(); if (rg) e += tf('gen.e.rendergid', '# groupe render de la machine : relevé et corrigé par installation.sh') + '\nRENDER_GID=' + rg + '\n'; }
   if (gluetunOn) {
     e += tf('gen.e.lan', '\n# --- Réseau local (autorisé malgré le kill switch) ---\n');
     e += 'LAN_SUBNET=' + g.lan + '\n';
@@ -11920,7 +11956,6 @@ function build(){
       MKD_FN + tf('gen.k.mkd', '   # crée les dossiers manquants, sans toucher à ceux qui existent') + '\n' +
       'mkd ' + own + ' ' + dir + tf('gen.k.confdir', '   # pour déposer/éditer les fichiers sans sudo') + '\n' +
       'mkd ' + own + ' ' + g.config + (appDirs.length ? ' ' + appDirs.join(' ') : '') + '\n' +
-      (state.sel['cross-seed'] ? 'mkd ' + own + ' ' + g.config + '/cross-seed/cross-seeds\n' : '') +
       (dbDirs.length ? 'sudo mkdir -p ' + dbDirs.join(' ') + tf('gen.k.dbdirs', '   # bases de données : leur image fixe elle-même le propriétaire') + '\n' : '') +
       // TeamSpeak 6 tourne en 9987:9987 et non en PUID/PGID, sinon il crashe sur « Failed to create log directory ».
       (state.sel.teamspeak6 ? 'mkd 9987:9987 ' + g.config + '/teamspeak6\n' : ''));
@@ -12343,10 +12378,10 @@ function build(){
 
   add('hardlink', "Vérifier que les hardlinks fonctionnent",
     'cd ' + g.data + '\n' +
-    'echo test > torrents/movies/t.txt && ln torrents/movies/t.txt media/movies/t.txt\n' +
+    'echo test | sudo tee torrents/movies/t.txt >/dev/null && sudo ln torrents/movies/t.txt media/movies/t.txt\n' +
     'ls -li torrents/movies/t.txt media/movies/t.txt\n' +
     tf('gen.k.hardlink', '#  → même numéro d\'inode (1re colonne) et 2 liens (3e colonne). Sinon les hardlinks ne marchent pas.\n') +
-    'rm torrents/movies/t.txt media/movies/t.txt');
+    'sudo rm -f torrents/movies/t.txt media/movies/t.txt');
 
   if (gluetunOn) add('vpn', "Vérifier l'IP de sortie du VPN",
     'docker exec gluetun sh -c "wget -qO- https://ipinfo.io/ip"\n' +
