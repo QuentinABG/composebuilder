@@ -1639,7 +1639,7 @@ const APPS = [
 },
 {
   id:'suwayomi', name:'Suwayomi', cat:'books',
-  image:'ghcr.io/suwayomi/tachidesk:latest',
+  image:'ghcr.io/suwayomi/suwayomi-server:stable',
   ports:[['4567','4567']], data:true, config:true, configPath:'/home/suwayomi/.local/share/Tachidesk',
   desc:"Serveur manga utilisant les mêmes sources que l'application Tachiyomi. Télécharge les chapitres en CBZ dans un dossier surveillé par Komga.",
   doc:'https://github.com/Suwayomi/Suwayomi-Server',
@@ -1885,12 +1885,15 @@ const APPS = [
 {
   id:'newt', name:'Newt (Pangolin)', cat:'proxy',
   image:'fosrl/newt:latest',
+  // Le fichier /tmp/healthy existe tant que le tunnel WireGuard vers Pangolin est établi.
+  healthcheck:['[ -f /tmp/healthy ]','30s','5s',3],
   desc:"Client du tunnel Pangolin. Établit une connexion WireGuard sortante vers ton VPS : aucun port à ouvrir sur ta box.",
-  doc:'https://docs.digpangolin.com/',
+  doc:'https://docs.pangolin.net/manage/sites/install-newt',
   fields:[
     { k:'endpoint', label:'URL du tableau de bord Pangolin', type:'text', def:'https://pangolin.mondomaine.fr' },
     { k:'nid', label:'NEWT_ID', type:'text', def:'' },
-    { k:'nsecret', label:'NEWT_SECRET', type:'password', def:'', help:"Affiché une seule fois à la création du site dans Pangolin." }
+    { k:'nsecret', label:'NEWT_SECRET', type:'password', def:'', help:"Affiché une seule fois à la création du site dans Pangolin." },
+    { k:'docksock', label:'Découverte des conteneurs', type:'check', def:false, help:"Monte le socket Docker en lecture seule : Pangolin voit tes conteneurs et leurs ports quand tu crées une ressource. Facultatif." }
   ]
 },
 {
@@ -1965,10 +1968,10 @@ const APPS = [
   fields:[ { k:'webport', label:'Port de l\'interface web', type:'number', def:8889 } ]
 },
 {
-  id:'watchtower', name:'Watchtower', cat:'docker', badge:'warn',
-  image:'containrrr/watchtower:latest',
-  desc:"Met à jour automatiquement tes conteneurs. ⚠️ Projet archivé en décembre 2025, plus de correctifs : préfère What's Up Docker, qui prévient sans appliquer.",
-  doc:'https://github.com/containrrr/watchtower',
+  id:'watchtower', name:'Watchtower', cat:'docker',
+  image:'nickfedor/watchtower:latest',
+  desc:"Met à jour automatiquement tes conteneurs selon une planification. Fork maintenu de Watchtower (l'original est archivé depuis décembre 2025), mêmes réglages. Pour être seulement prévenu sans rien appliquer : What's Up Docker.",
+  doc:'https://github.com/nicholas-fedor/watchtower',
   fields:[
     { k:'schedule', label:'Planification (cron 6 champs)', type:'text', def:'0 0 4 * * *', help:'Par défaut : chaque nuit à 4 h.' },
     { k:'cleanup', label:'Supprimer les anciennes images', type:'check', def:true }
@@ -2049,7 +2052,7 @@ const APPS = [
       '    restart: $RESTART'
     ]},
     { name:'immich-redis', lines:[
-      '    image: redis:7-alpine',
+      '    image: docker.io/valkey/valkey:9',
       '    container_name: immich-redis',
       '    networks:',
       '      - ${NETWORK}',
@@ -2240,19 +2243,6 @@ const APPS = [
     { k:'readonly', label:'Partage en lecture seule', type:'check', def:false },
     { k:'timemachine', label:'Activer Time Machine (macOS)', type:'check', def:false, help:"Ajoute un partage « timemachine » dédié dans ${DATA_ROOT}/timemachine." },
     { k:'nodiscovery', label:'Désactiver la découverte réseau', type:'check', def:false, help:"Coupe Avahi et WSD. À cocher si un autre service occupe déjà ces ports." }
-  ]
-},
-{
-  id:'picoshare', name:'PicoShare', cat:'files',
-  image:'mtlynch/picoshare:latest',
-  ports:[['4001','4001']], config:true, configPath:'/data',
-  command:'-db /data/store.db',
-  desc:"Partage de fichiers minimaliste : tu téléverses, tu obtiens un lien direct. Sans limite de taille ni ré-encodage des images et vidéos. SQLite, un conteneur.",
-  doc:'https://github.com/mtlynch/picoshare',
-  fields:[
-    { k:'webport', label:"Port de l'interface web", type:'number', def:4001 },
-    { k:'adminpass', label:'Phrase secrète administrateur', type:'password', def:'', help:"PS_SHARED_SECRET - unique moyen d'authentification. Va dans le .env.", gen:'b64_24'},
-    { k:'proxy', label:'Derrière un reverse proxy', type:'check', def:false, help:"Améliore la journalisation des IP clientes (PS_BEHIND_PROXY)." }
   ]
 },
 {
@@ -2783,11 +2773,11 @@ const APPS = [
 },
 {
   id:'arcane', name:'Arcane', cat:'docker',
-  image:'ghcr.io/ofkm/arcane:latest',
+  image:'ghcr.io/getarcaneapp/arcane:latest',
   ports:[['3552','3552']], config:true, configPath:'/app/data',
   extraVols:['/var/run/docker.sock:/var/run/docker.sock'],
   desc:"Interface moderne de gestion Docker : conteneurs, images, volumes, réseaux, graphiques d'utilisation. Se situe entre la simplicité de Dockge et la richesse de Portainer.",
-  doc:'https://github.com/ofkm/arcane',
+  doc:'https://github.com/getarcaneapp/arcane',
   fields:[
     { k:'webport', label:'Port de l\'interface web', type:'number', def:3552 },
     { k:'url', label:'URL de l\'application', type:'text', def:'http://localhost:3552', help:'Doit correspondre à l\'adresse par laquelle tu y accèdes.' }
@@ -2927,7 +2917,7 @@ const APPS = [
 },
 {
   id:'bunkerweb', name:'BunkerWeb', cat:'proxy',
-  image:'bunkerity/bunkerweb-all-in-one:1.6.14',
+  image:'bunkerity/bunkerweb-all-in-one:1.6.18',
   ports:[['7000','7000'],['80','8080'],['443','8443'],['443','8443','udp']],
   config:true, configPath:'/data',
   desc:"Reverse proxy durci avec pare-feu applicatif (ModSecurity, règles OWASP, anti-bot, limitation de débit) et interface web. Image tout-en-un, pour exposer des services sensibles.",
@@ -3536,7 +3526,7 @@ const APPS = [
 },
 {
   id:'pelican', name:'Pelican Panel', cat:'games', verify:true,
-  image:'ghcr.io/pelican-dev/panel:latest',
+  image:'ghcr.io/pelican/panel:latest',
   ports:[['8131','80']], config:true, configPath:'/pelican-data',
   extraVols:['${CONFIG_ROOT}/pelican/logs:/var/www/html/storage/logs'],
   extraHosts:['host.docker.internal:host-gateway'],
@@ -3551,7 +3541,7 @@ const APPS = [
 },
 {
   id:'pelican-wings', name:'Pelican Wings', cat:'games', badge:'warn', verify:true,
-  image:'ghcr.io/pelican-dev/wings:latest',
+  image:'ghcr.io/pelican/wings:latest',
   ports:[['8080','8080'],['2022','2022']],
   tty:true,
   extraNet:[{ name:'wings0', subnet:'172.21.0.0/16', bridgeName:'wings0' }],
@@ -3650,7 +3640,7 @@ const APPS = [
 },
 {
   id:'maintainerr', name:'Maintainerr', cat:'extra',
-  image:'ghcr.io/jorenn92/maintainerr:latest',
+  image:'ghcr.io/maintainerr/maintainerr:latest',
   ports:[['6246','6246']], config:true, configPath:'/opt/data', userDirective:true,
   desc:"Nettoyage de la médiathèque par règles : repère les contenus à supprimer (jamais regardés, expirés) avec collections de préavis. Se branche sur Plex, Seerr, Sonarr et Radarr.",
   doc:'https://docs.maintainerr.info/',
@@ -4148,7 +4138,7 @@ const APPS = [
   extraServices: cfg => {
     const out = [];
     if (cfg.cadvisor) out.push({ name:'cadvisor', lines:[
-      '    image: gcr.io/cadvisor/cadvisor:latest',
+      '    image: ghcr.io/google/cadvisor:0.61',
       '    container_name: cadvisor',
       '    networks:',
       '      - ${NETWORK}',
@@ -4466,7 +4456,7 @@ const SUBS = {
   copyparty:'Explorateur web', filestash:'Explorateur web',
   samba:'Partage réseau',
   pairdrop:'Partage rapide', zipline:'Partage rapide',
-  picoshare:'Partage rapide', yopass:'Partage rapide',
+  yopass:'Partage rapide',
   sist2:'Recherche de fichiers',
 
   /* backup - sauvegarde */
@@ -5461,7 +5451,6 @@ en: {
   'gen.e.bookstackFmt': '# Expected format: base64:xxxxxxxx… - uses the "bookstack" database of MariaDB/MySQL.\n',
   'gen.e.samba0': '# Password of the SMB account "',
   'gen.e.samba1': '". ',
-  'gen.e.picoshare': '# The only password of the instance. ',
   'gen.e.unpackerr': '\n# --- Unpackerr (API keys: *arr > Settings > General) ---\n',
   'gen.e.cache': '\n# --- Key-value cache ---\n',
   'gen.e.newt': '\n# --- Pangolin tunnel ---\n',
@@ -6593,7 +6582,7 @@ en: {
   "app.uptimekuma.desc": "Uptime monitoring with notifications, ideal cross-checking NAS and VPS. v2 migrates a v1 database on first start: back up /app/data first.",
   "app.portainer.desc": "Web interface for managing Docker: logs, containers, volumes, networks. Handy for debugging without the command line.",
   "app.dozzle.desc": "Real-time Docker log viewer in the browser. Ultra light, no configuration.",
-  "app.watchtower.desc": "Automatically updates your containers. ⚠️ Archived in December 2025, no more fixes: prefer What's Up Docker, which warns without applying.",
+  "app.watchtower.desc": "Automatically updates your containers on a schedule. Maintained fork of Watchtower (the original has been archived since December 2025), same settings. To only be notified without applying anything: What's Up Docker.",
   "app.threadfin.desc": "M3U and EPG proxy for IPTV streams. Filters and reorders your channels, then exposes them to Jellyfin, Plex or Emby as a regular TV tuner.",
   "app.tunarr.desc": "Builds real TV channels from your library: program a schedule and Jellyfin or Plex sees it live. Hardware acceleration.",
   "app.dispatcharr.desc": "*arr-minded IPTV stream and EPG manager: aggregates several M3U providers, deduplicates channels and fails over to a backup source automatically.",
@@ -6612,7 +6601,6 @@ en: {
   "app.pairdrop.desc": "Instant file transfer between devices on the same network, AirDrop style, straight from the browser. Nothing to install on the client side.",
   "app.cloudreve.desc": "Aggregates several storage backends (local, S3, OneDrive, WebDAV) into a single tree: share links, quotas, previews. Requires PostgreSQL and Redis.",
   "app.samba.desc": "SMB/CIFS file sharing: your NAS as a network drive on Windows, macOS or a TV. Automatic discovery (Avahi, WSD) and Time Machine. Uses the host network.",
-  "app.picoshare.desc": "Minimalist file sharing: you upload, you get a direct link. No size limit and no re-encoding of images and videos. SQLite, one container.",
   "app.yopass.desc": "Encrypted secret sharing in the browser: a one-time link that expires on its own. The server never sees the content in clear text. No accounts, no database.",
   "app.zipline.desc": "File and screenshot hosting with short link generation. Works with ShareX and Flameshot. Requires PostgreSQL.",
   "app.convertx.desc": "Universal self-hosted file converter: images, videos, documents, audio. More than a thousand formats, without sending your files to a third party.",
@@ -6877,7 +6865,7 @@ function defaultsFor(app){
 /* Logos des apps : collection open source dashboard-icons (homarr-labs), chargée via jsDelivr.
    Sans icône connue, ou si le chargement échoue (hors ligne), une pastille avec l'initiale prend le relais. */
 const APP_ICON_SAME = 'gluetun qbittorrent sabnzbd nzbget transmission cross-seed qui prowlarr jackett flaresolverr bitmagnet sonarr radarr bazarr jellyfin plex emby recyclarr profilarr owncast peertube invidious gerbera stash trailarr autobrr tdarr notifiarr komga kavita kapowarr suwayomi stump audiobookshelf lazylibrarian chaptarr lidarr navidrome slskd podfetch funkwhale wizarr homepage homarr portainer dozzle watchtower threadfin tunarr dispatcharr metube pinchflat immich paperless seafile nextcloud copyparty filestash syncthing pairdrop cloudreve zipline convertx rclone duplicati urbackup zerobyte backrest technitium tailscale headscale netbird termix guacamole netalertx speedtest-tracker upsnap vaultwarden 2fauth authelia authentik crowdsec komodo dockge arcane traefik caddy zoraxy bunkerweb pangolin immich-public-proxy homebridge go2rtc shinobi viseron n8n kutt shlink chhoto-url teamspeak mumble postgres mariadb redis valkey glance homer linkstack tautulli jellystat yamtrack watcharr kometa whisparr scrutiny beszel ollama open-webui romm apprise ntfy maintainerr photoprism photoview lychee searxng frigate mosquitto zigbee2mqtt karakeep linkding linkwarden shaarli readeck memos cyberchef it-tools libretranslate onlyoffice grist wallos kanboard donetick trilium silverbullet bookstack forgejo adminer netdata prometheus grafana stirling-pdf docuseal papra unbound'.split(' ');
-const APP_ICON_MAP = {"vaultwarden":"vaultwarden-light","calibreweb":"calibre-web","uptimekuma":"uptime-kuma","obsidian-livesync":"obsidian","adguardhome":"adguard-home","pihole":"pi-hole","nginxproxymanager":"nginx-proxy-manager","homeassistant":"home-assistant","teamspeak6":"teamspeak","pelican":"pelican-panel","actual":"actual-budget","npmplus":"nginx-proxy-manager","mylar3":"mylar","newt":"pangolin","picoshare":"mtlynch-picoshare","samba":"samba-server","swag":"linuxserver-io","pelican-wings":"pelican-panel","tubearchivist":"tube-archivist","ente":"ente-photos","wg-easy":"wireguard","cloudflared":"cloudflare-zero-trust"};
+const APP_ICON_MAP = {"vaultwarden":"vaultwarden-light","calibreweb":"calibre-web","uptimekuma":"uptime-kuma","obsidian-livesync":"obsidian","adguardhome":"adguard-home","pihole":"pi-hole","nginxproxymanager":"nginx-proxy-manager","homeassistant":"home-assistant","teamspeak6":"teamspeak","pelican":"pelican-panel","actual":"actual-budget","npmplus":"nginx-proxy-manager","mylar3":"mylar","newt":"pangolin","samba":"samba-server","swag":"linuxserver-io","pelican-wings":"pelican-panel","tubearchivist":"tube-archivist","ente":"ente-photos","wg-easy":"wireguard","cloudflared":"cloudflare-zero-trust"};
 // Complément : collection selfh.st/icons, pour les apps absentes de dashboard-icons.
 const APP_ICON_SELFHST = {"seerr":"seerr","cleanuparr":"cleanuparr","byparr":"byparr","unpackerr":"unpackerr","janitorr":"janitorr","audiobookrequest":"audiobookrequest","shelfarr":"shelfarr","soularr":"soularr","arr-dashboard":"arr-dashboard","opencloud":"opencloud","sync-in":"sync-in","yopass":"yopass","databasus":"databasus","aliasvault":"aliasvault","dockhand":"dockhand","domainlocker":"domain-locker","guardian":"guardian-plex","shelfmark":"shelfmark","droppedneedle":"droppedneedle","sonobarr":"sonobarr","localai":"localai","languagetool":"languagetool","isponsorblocktv":"sponsorblock"};
 function appIconFb(app){ return '<span class="app-ico app-ico-fb" aria-hidden="true">' + escHtml(String(app.name || '?').charAt(0).toUpperCase()) + '</span>'; }
@@ -6939,7 +6927,7 @@ const GH_REPOS = {
   qbittorrent:'qbittorrent/qBittorrent', sabnzbd:'sabnzbd/sabnzbd', nzbget:'nzbgetcom/nzbget',
   transmission:'transmission/transmission', gluetun:'qdm12/gluetun', 'cross-seed':'cross-seed/cross-seed',
   autobrr:'autobrr/autobrr', unpackerr:'Unpackerr/unpackerr', tdarr:'HaveAGitGat/Tdarr',
-  kometa:'Kometa-Team/Kometa', maintainerr:'jorenn92/Maintainerr', jellyfin:'jellyfin/jellyfin',
+  kometa:'Kometa-Team/Kometa', maintainerr:'Maintainerr/Maintainerr', jellyfin:'jellyfin/jellyfin',
   seerr:'seerr-team/seerr', recyclarr:'recyclarr/recyclarr', komga:'gotson/komga',
   kavita:'Kareadita/Kavita', kapowarr:'Casvt/Kapowarr', librarr:'JeremiahM37/librarr',
   audiobookshelf:'advplyr/audiobookshelf',
@@ -6955,7 +6943,7 @@ const GH_REPOS = {
   nextcloud:'nextcloud/server', syncthing:'syncthing/syncthing',
   copyparty:'9001/copyparty', filestash:'mickael-kerjean/filestash',
   pairdrop:'schlagmichdoch/PairDrop', zipline:'diced/zipline', rclone:'rclone/rclone',
-  picoshare:'mtlynch/picoshare', yopass:'jhaals/yopass',
+  yopass:'jhaals/yopass',
   cloudreve:'cloudreve/cloudreve', samba:'ServerContainers/samba',
   duplicati:'duplicati/duplicati', urbackup:'uroni/urbackup_backend', zerobyte:'nicotsx/zerobyte',
   backrest:'garethgeorge/backrest', databasus:'databasus/databasus',
@@ -6966,7 +6954,7 @@ const GH_REPOS = {
   authentik:'goauthentik/authentik', homeassistant:'home-assistant/core', go2rtc:'AlexxIT/go2rtc',
   n8n:'n8n-io/n8n', mumble:'mumble-voip/mumble', ntfy:'binwiederhier/ntfy',
   apprise:'caronc/apprise',
-  romm:'rommapp/romm', pelican:'pelican-dev/panel', 
+  romm:'rommapp/romm', pelican:'pelican/panel', 
   ollama:'ollama/ollama', 'open-webui':'open-webui/open-webui', localai:'mudler/LocalAI', vane:'ItzCrazyKns/Vane',
   searxng:'searxng/searxng', dozzle:'amir20/dozzle', watchtower:'containrrr/watchtower',
   portainer:'portainer/portainer', komodo:'moghtech/komodo', redis:'redis/redis',
@@ -6986,7 +6974,7 @@ const GH_REPOS = {
   // forgejo : dépôt officiel sur Codeberg, hors API GitHub : pas d'étoiles plutôt qu'un miroir trompeur
   lazylibrarian:'gitlab:LazyLibrarian/LazyLibrarian', 'sync-in':'Sync-in/server', dockhand:'Finsys/dockhand', godoxy:'yusing/godoxy',
   swag:'linuxserver/docker-swag', bunkerweb:'bunkerity/bunkerweb', postgres:'postgres/postgres', mariadb:'MariaDB/server',
-  'pelican-wings':'pelican-dev/wings', actual:'actualbudget/actual', kanboard:'kanboard/kanboard', silverbullet:'silverbulletmd/silverbullet',
+  'pelican-wings':'pelican/wings', actual:'actualbudget/actual', kanboard:'kanboard/kanboard', silverbullet:'silverbulletmd/silverbullet',
   karakeep:'karakeep-app/karakeep', memos:'usememos/memos', adminer:'vrana/adminer',
   linkding:'sissbruecker/linkding', linkwarden:'linkwarden/linkwarden',
   shaarli:'shaarli/Shaarli', 
@@ -6999,7 +6987,7 @@ function repoOf(app){
 }
 /* Étoiles relevées le 24/10/2026 : affichage immédiat, identique dans tous les navigateurs,
    sans requête. Avec un jeton GitHub, les valeurs sont rafraîchies en direct. */
-const STAR_SNAPSHOT = {"AdguardTeam/AdGuardHome":37670,"AlexxIT/go2rtc":14476,"C4illin/ConvertX":19201,"AnalogJ/scrutiny":8362,"BookStackApp/BookStack":19093,"Casvt/Kapowarr":1104,"Bubka/2FAuth":4191,"9001/copyparty":47116,"Chocobozzz/PeerTube":15363,"Dispatcharr/Dispatcharr":4377,"Cleanuparr/Cleanuparr":2673,"CyferShepard/Jellystat":2503,"Dictionarry-Hub/profilarr":2736,"Dodelidoo-Labs/sonobarr":384,"DroppedNeedle/DroppedNeedle":1502,"Erikvl87/docker-languagetool":728,"Finsys/dockhand":6862,"FlareSolverr/FlareSolverr":16022,"HaveAGitGat/Tdarr":4367,"FuzzyGrim/Yamtrack":3727,"ItzCrazyKns/Vane":37698,"HydroshieldMKII/Guardian":174,"Jackett/Jackett":16253,"Kareadita/Kavita":11922,"Koenkk/zigbee2mqtt":15755,"LinkStackOrg/LinkStack":3918,"JeremiahM37/librarr":293,"Lidarr/Lidarr":5765,"Kha-kis/arr-dashboard":318,"Kometa-Team/Kometa":3459,"LibreTranslate/LibreTranslate":17169,"Lissy93/domain-locker":1551,"LycheeOrg/Lychee":4312,"ManiMatter/decluttarr":899,"MatthewVance/unbound-docker":736,"NginxProxyManager/nginx-proxy-manager":34521,"MariaDB/server":8442,"ONLYOFFICE/Docker-DocumentServer":2496,"Notifiarr/notifiarr":944,"Radarr/Radarr":14640,"Prowlarr/Prowlarr":7430,"Pedro-Revez-Silva/shelfarr":380,"Schaka/janitorr":761,"SinTan1729/chhoto-url":992,"SamTV12345/PodFetch":518,"Sonarr/Sonarr":17409,"ServerContainers/samba":679,"Stirling-Tools/Stirling-PDF":94885,"Suwayomi/Suwayomi-Server":7932,"Tautulli/Tautulli":6616,"Sync-in/server":1943,"TechnitiumSoftware/DnsServer":10207,"Termix-SSH/Termix":15653,"ThePhaseless/Byparr":2034,"Threadfin/Threadfin":1751,"TriliumNext/Trilium":38536,"Unpackerr/unpackerr":1501,"Whisparr/Whisparr":1101,"ZoeyVid/NPMplus":2409,"advplyr/audiobookshelf":14765,"alangrainger/immich-public-proxy":2387,"aetaric/checkrr":587,"actualbudget/actual":29722,"alexjustesen/speedtest-tracker":6031,"alexta69/metube":15089,"aliasvault/aliasvault":3314,"amir20/dozzle":14722,"apache/guacamole-client":1742,"autobrr/autobrr":3172,"bastienwirtz/homer":11680,"autobrr/qui":4706,"authelia/authelia":29396,"binwiederhier/ntfy":35034,"bitmagnet-io/bitmagnet":4428,"blakeblackshear/frigate":36883,"bunkerity/bunkerweb":11108,"caddyserver/caddy":78356,"chrisbenincasa/tunarr":2667,"calibrain/shelfmark":4062,"caronc/apprise":17647,"cloudreve/cloudreve":28875,"cloudflare/cloudflared":16233,"crocodilestick/Calibre-Web-Automated":6484,"cross-seed/cross-seed":1575,"dani-garcia/vaultwarden":69595,"crowdsecurity/crowdsec":15287,"containrrr/watchtower":24607,"diced/zipline":3467,"databasus/databasus":9177,"dmunozv04/iSponsorBlockTV":6510,"donetick/donetick":2671,"duplicati/duplicati":15164,"docusealco/docuseal":18781,"ente/ente":29568,"eclipse-mosquitto/mosquitto":11291,"ellite/Wallos":8736,"fosrl/newt":919,"fosrl/pangolin":23201,"gchq/CyberChef":36197,"gerbera/gerbera":1397,"garethgeorge/backrest":7724,"germondai/trawl":1057,"getwud/wud":4070,"glanceapp/glance":37666,"goauthentik/authentik":26081,"gethomepage/homepage":33334,"homarr-labs/homarr":5195,"gotson/komga":6779,"henrygd/beszel":26504,"gristlabs/grist-core":11993,"haiwen/seafile":15378,"grafana/grafana":77477,"home-assistant/core":91702,"homebridge/homebridge":25529,"immich-app/immich":117102,"iv-org/invidious":25632,"jhaals/yopass":3201,"jellyfin/jellyfin":58516,"kanboard/kanboard":9929,"juanfont/headscale":44971,"jorenn92/Maintainerr":2357,"jokob-sk/NetAlertX":7322,"karakeep-app/karakeep":29955,"kieraneglin/pinchflat":5418,"linkwarden/linkwarden":20202,"louislam/uptime-kuma":92859,"linuxserver/docker-swag":3748,"louislam/dockge":24677,"markbeep/AudioBookRequest":719,"mickael-kerjean/filestash":14824,"moghtech/komodo":12805,"morpheus65535/bazarr":4380,"mrusse/soularr":1001,"mtlynch/picoshare":3064,"mudler/LocalAI":49923,"mumble-voip/mumble":8364,"mylar3/mylar3":1462,"nandyalu/trailarr":478,"n8n-io/n8n":208496,"navidrome/navidrome":24341,"netbirdio/netbird":30186,"netdata/netdata":81117,"nicotsx/zerobyte":7069,"nextcloud/server":37277,"ollama/ollama":184640,"ofkm/arcane":8055,"nzbgetcom/nzbget":775,"open-webui/open-webui":156649,"opencloud-eu/opencloud":6218,"owncast/owncast":11624,"paperless-ngx/paperless-ngx":47062,"p-hueber/prefetcharr":282,"papra-hq/papra":5592,"qdm12/gluetun":15871,"pelican-dev/panel":2406,"pelican-dev/wings":324,"photoprism/photoprism":40352,"photoview/photoview":6558,"pi-hole/pi-hole":61431,"postgres/postgres":22541,"prometheus/prometheus":66735,"portainer/portainer":38707,"qbittorrent/qBittorrent":41087,"recyclarr/recyclarr":2140,"rclone/rclone":60509,"roflcoopter/viseron":3659,"redis/redis":77079,"sabnzbd/sabnzbd":3155,"schlagmichdoch/PairDrop":11670,"sbondCo/Watcharr":1547,"rommapp/romm":14022,"searxng/searxng":38805,"seerr-team/seerr":13014,"seriousm4x/UpSnap":6378,"shaarli/Shaarli":3911,"shlinkio/shlink":5365,"silverbulletmd/silverbullet":6380,"sharevb/it-tools":1746,"sist2app/sist2":1328,"sissbruecker/linkding":11337,"slskd/slskd":4182,"stumpapp/stump":2758,"stashapp/stash":13271,"teamspeak/teamspeak6-server":1920,"traefik/traefik":65347,"thedevs-network/kutt":11166,"tobychui/zoraxy":5544,"tailscale/tailscale":38029,"syncthing/syncthing":89700,"transmission/transmission":15343,"tubearchivist/tubearchivist":8541,"uroni/urbackup_backend":943,"usememos/memos":64040,"vrana/adminer":7928,"valkey-io/valkey":27505,"vrtmrz/obsidian-livesync":12792,"wg-easy/wg-easy":27251,"wizarrrr/wizarr":3243,"yusing/godoxy":4165};
+const STAR_SNAPSHOT = {"nicholas-fedor/watchtower":4929,"AdguardTeam/AdGuardHome":37670,"AlexxIT/go2rtc":14476,"C4illin/ConvertX":19201,"AnalogJ/scrutiny":8362,"BookStackApp/BookStack":19093,"Casvt/Kapowarr":1104,"Bubka/2FAuth":4191,"9001/copyparty":47116,"Chocobozzz/PeerTube":15363,"Dispatcharr/Dispatcharr":4377,"Cleanuparr/Cleanuparr":2673,"CyferShepard/Jellystat":2503,"Dictionarry-Hub/profilarr":2736,"Dodelidoo-Labs/sonobarr":384,"DroppedNeedle/DroppedNeedle":1502,"Erikvl87/docker-languagetool":728,"Finsys/dockhand":6862,"FlareSolverr/FlareSolverr":16022,"HaveAGitGat/Tdarr":4367,"FuzzyGrim/Yamtrack":3727,"ItzCrazyKns/Vane":37698,"HydroshieldMKII/Guardian":174,"Jackett/Jackett":16253,"Kareadita/Kavita":11922,"Koenkk/zigbee2mqtt":15755,"LinkStackOrg/LinkStack":3918,"JeremiahM37/librarr":293,"Lidarr/Lidarr":5765,"Kha-kis/arr-dashboard":318,"Kometa-Team/Kometa":3459,"LibreTranslate/LibreTranslate":17169,"Lissy93/domain-locker":1551,"LycheeOrg/Lychee":4312,"ManiMatter/decluttarr":899,"MatthewVance/unbound-docker":736,"NginxProxyManager/nginx-proxy-manager":34521,"MariaDB/server":8442,"ONLYOFFICE/Docker-DocumentServer":2496,"Notifiarr/notifiarr":944,"Radarr/Radarr":14640,"Prowlarr/Prowlarr":7430,"Pedro-Revez-Silva/shelfarr":380,"Schaka/janitorr":761,"SinTan1729/chhoto-url":992,"SamTV12345/PodFetch":518,"Sonarr/Sonarr":17409,"ServerContainers/samba":679,"Stirling-Tools/Stirling-PDF":94885,"Suwayomi/Suwayomi-Server":7932,"Tautulli/Tautulli":6616,"Sync-in/server":1943,"TechnitiumSoftware/DnsServer":10207,"Termix-SSH/Termix":15653,"ThePhaseless/Byparr":2034,"Threadfin/Threadfin":1751,"TriliumNext/Trilium":38536,"Unpackerr/unpackerr":1501,"Whisparr/Whisparr":1101,"ZoeyVid/NPMplus":2409,"advplyr/audiobookshelf":14765,"alangrainger/immich-public-proxy":2387,"aetaric/checkrr":587,"actualbudget/actual":29722,"alexjustesen/speedtest-tracker":6031,"alexta69/metube":15089,"aliasvault/aliasvault":3314,"amir20/dozzle":14722,"apache/guacamole-client":1742,"autobrr/autobrr":3172,"bastienwirtz/homer":11680,"autobrr/qui":4706,"authelia/authelia":29396,"binwiederhier/ntfy":35034,"bitmagnet-io/bitmagnet":4428,"blakeblackshear/frigate":36883,"bunkerity/bunkerweb":11108,"caddyserver/caddy":78356,"chrisbenincasa/tunarr":2667,"calibrain/shelfmark":4062,"caronc/apprise":17647,"cloudreve/cloudreve":28875,"cloudflare/cloudflared":16233,"crocodilestick/Calibre-Web-Automated":6484,"cross-seed/cross-seed":1575,"dani-garcia/vaultwarden":69595,"crowdsecurity/crowdsec":15287,"containrrr/watchtower":24607,"diced/zipline":3467,"databasus/databasus":9177,"dmunozv04/iSponsorBlockTV":6510,"donetick/donetick":2671,"duplicati/duplicati":15164,"docusealco/docuseal":18781,"ente/ente":29568,"eclipse-mosquitto/mosquitto":11291,"ellite/Wallos":8736,"fosrl/newt":919,"fosrl/pangolin":23201,"gchq/CyberChef":36197,"gerbera/gerbera":1397,"garethgeorge/backrest":7724,"germondai/trawl":1057,"getwud/wud":4070,"glanceapp/glance":37666,"goauthentik/authentik":26081,"gethomepage/homepage":33334,"homarr-labs/homarr":5195,"gotson/komga":6779,"henrygd/beszel":26504,"gristlabs/grist-core":11993,"haiwen/seafile":15378,"grafana/grafana":77477,"home-assistant/core":91702,"homebridge/homebridge":25529,"immich-app/immich":117102,"iv-org/invidious":25632,"jhaals/yopass":3201,"jellyfin/jellyfin":58516,"kanboard/kanboard":9929,"juanfont/headscale":44971,"Maintainerr/Maintainerr":2357,"jokob-sk/NetAlertX":7322,"karakeep-app/karakeep":29955,"kieraneglin/pinchflat":5418,"linkwarden/linkwarden":20202,"louislam/uptime-kuma":92859,"linuxserver/docker-swag":3748,"louislam/dockge":24677,"markbeep/AudioBookRequest":719,"mickael-kerjean/filestash":14824,"moghtech/komodo":12805,"morpheus65535/bazarr":4380,"mrusse/soularr":1001,"mudler/LocalAI":49923,"mumble-voip/mumble":8364,"mylar3/mylar3":1462,"nandyalu/trailarr":478,"n8n-io/n8n":208496,"navidrome/navidrome":24341,"netbirdio/netbird":30186,"netdata/netdata":81117,"nicotsx/zerobyte":7069,"nextcloud/server":37277,"ollama/ollama":184640,"getarcaneapp/arcane":8055,"nzbgetcom/nzbget":775,"open-webui/open-webui":156649,"opencloud-eu/opencloud":6218,"owncast/owncast":11624,"paperless-ngx/paperless-ngx":47062,"p-hueber/prefetcharr":282,"papra-hq/papra":5592,"qdm12/gluetun":15871,"pelican/panel":2406,"pelican/wings":324,"photoprism/photoprism":40352,"photoview/photoview":6558,"pi-hole/pi-hole":61431,"postgres/postgres":22541,"prometheus/prometheus":66735,"portainer/portainer":38707,"qbittorrent/qBittorrent":41087,"recyclarr/recyclarr":2140,"rclone/rclone":60509,"roflcoopter/viseron":3659,"redis/redis":77079,"sabnzbd/sabnzbd":3155,"schlagmichdoch/PairDrop":11670,"sbondCo/Watcharr":1547,"rommapp/romm":14022,"searxng/searxng":38805,"seerr-team/seerr":13014,"seriousm4x/UpSnap":6378,"shaarli/Shaarli":3911,"shlinkio/shlink":5365,"silverbulletmd/silverbullet":6380,"sharevb/it-tools":1746,"sist2app/sist2":1328,"sissbruecker/linkding":11337,"slskd/slskd":4182,"stumpapp/stump":2758,"stashapp/stash":13271,"teamspeak/teamspeak6-server":1920,"traefik/traefik":65347,"thedevs-network/kutt":11166,"tobychui/zoraxy":5544,"tailscale/tailscale":38029,"syncthing/syncthing":89700,"transmission/transmission":15343,"tubearchivist/tubearchivist":8541,"uroni/urbackup_backend":943,"usememos/memos":64040,"vrana/adminer":7928,"valkey-io/valkey":27505,"vrtmrz/obsidian-livesync":12792,"wg-easy/wg-easy":27251,"wizarrrr/wizarr":3243,"yusing/godoxy":4165};
 const STAR_TTL = 7 * 864e5;       // valeur valide gardée 7 jours
 const STAR_MISS_TTL = 6 * 36e5;   // "sans données" (404/typo) : réessai après 6 h
 let starCache = {};
@@ -9798,6 +9786,8 @@ function buildService(app, cfg, g, routed){
     env.push('PANGOLIN_ENDPOINT=' + (cfg.endpoint || 'https://pangolin.example.com'));
     env.push('NEWT_ID=${NEWT_ID}');
     env.push('NEWT_SECRET=${NEWT_SECRET}');
+    env.push('HEALTH_FILE=/tmp/healthy');
+    if (cfg.docksock) env.push('DOCKER_SOCKET=unix:///var/run/docker.sock');
   }
   // Pangolin lit server.secret depuis config.yml OU depuis SERVER_SECRET :
   // on passe par le .env pour ne pas écrire le secret en clair dans config.yml.
@@ -10563,11 +10553,7 @@ function buildService(app, cfg, g, routed){
     }
     if (cfg.nodiscovery) { env.push('AVAHI_DISABLE=true'); env.push('WSDD2_DISABLE=true'); }
   }
-  if (app.id === 'picoshare') {
-    env.push('PORT=4001');
-    env.push('PS_SHARED_SECRET=${PICOSHARE_SECRET}');
-    if (cfg.proxy) env.push('PS_BEHIND_PROXY=true');
-  }
+
   if (app.id === 'copyparty') {
     env.push('LD_PRELOAD=/usr/lib/libmimalloc-secure.so.' + (cfg.mimalloc ? '2' : 'NOPE'));
     env.push('PYTHONUNBUFFERED=1');
@@ -10642,6 +10628,7 @@ function buildService(app, cfg, g, routed){
   else if (app.id === 'plex' || app.id === 'emby') vols.push('${DATA_ROOT}/media:/data/media:ro');
   else if (app.data) vols.push('${DATA_ROOT}:/data');
   if (app.id === 'homepage' && cfg.docksock) vols.push('/var/run/docker.sock:/var/run/docker.sock:ro');
+  if (app.id === 'newt' && cfg.docksock) vols.push('/var/run/docker.sock:/var/run/docker.sock:ro');
   if (app.id === 'portainer') vols.push('/var/run/docker.sock:/var/run/docker.sock');
   if (app.id === 'dozzle') vols.push('/var/run/docker.sock:/var/run/docker.sock:ro');
   if (app.id === 'watchtower') vols.push('/var/run/docker.sock:/var/run/docker.sock');
@@ -11644,11 +11631,7 @@ function build(){
     e += tf('gen.e.samba0', '# Mot de passe du compte SMB « ') + (state.sel.samba.user || 'nas') + tf('gen.e.samba1', ' ». ') + genHint('openssl rand -base64 18', '');
     e += 'SAMBA_PASSWORD=' + (state.sel.samba.pass || todoTok()) + '\n';
   }
-  if (state.sel.picoshare) {
-    e += '\n# --- PicoShare ---\n';
-    e += tf('gen.e.picoshare', '# Seul mot de passe de l\'instance. ') + genHint('openssl rand -base64 24', '');
-    e += 'PICOSHARE_SECRET=' + (state.sel.picoshare.adminpass || todoTok()) + '\n';
-  }
+
 
   // ── Commandes, découpées en blocs réutilisables ──
   // Dossiers à créer : ceux des apps « config:true » + tous les chemins ${CONFIG_ROOT}
