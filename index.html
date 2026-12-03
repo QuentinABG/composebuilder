@@ -749,6 +749,16 @@
 #xp .xp-app b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
 #xp .xp-app span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11.5px; color: var(--xp-mute); line-height: 1.4; margin-top: 2px; }
 #xp .xp-app.on { box-shadow: 0 0 0 2px var(--xp-on); border-color: var(--xp-on); }
+#xp .xp-app.other { border-style: dashed; opacity: .72; }
+#xp .xp-ptag { position: absolute; top: 8px; right: 8px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: var(--xp-line); color: var(--xp-ink); }
+#xp .xp-piles { width: min(1180px, 100%); margin: 0 auto 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#xp .xp-pile { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--xp-line); background: var(--xp-card); border-radius: 999px; padding: 6px 13px; font-size: 13px; white-space: nowrap; }
+#xp .xp-pile em { font-style: normal; opacity: .6; margin-left: 2px; }
+#xp .xp-pile.on { background: var(--xp-on); color: var(--xp-on-ink); border-color: var(--xp-on); padding: 3px 6px 3px 12px; }
+#xp .xp-pile.on input { width: auto; border: 0; outline: none; background: transparent; color: inherit; font: inherit; font-weight: 600; }
+#xp .xp-pile.on input:focus { text-decoration: underline; text-underline-offset: 3px; }
+#xp .xp-pile.on button { border: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; padding: 0 4px; opacity: .7; cursor: pointer; }
+#xp .xp-pile.add { border-style: dashed; opacity: .8; }
 #xp .xp-app.on::after { content: "✓"; position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--xp-on); color: var(--xp-on-ink); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 
 /* Récapitulatif */
@@ -7250,7 +7260,7 @@ function saveSession(){
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify({
       sel: state.sel, folded: state.folded, cat: state.cat, block: state.block,
-      composeName: state.composeName, g: G(), fills: FILL_EDITS, portMoves: window.__portMoves || [], guideMode: state.guideMode, os: state.os || null
+      composeName: state.composeName, g: G(), fills: FILL_EDITS, stacks: state.stacks || [], cur: state.cur || 0, portMoves: window.__portMoves || [], guideMode: state.guideMode, os: state.os || null
     }));
   } catch (e) {}
 }
@@ -7269,6 +7279,7 @@ function loadSession(){
   if (d.folded && typeof d.folded === 'object') state.folded = d.folded;
   if (d.cat && CATS.some(c => c.id === d.cat)) state.cat = d.cat;
   if (d.block) state.block = d.block;
+  if (Array.isArray(d.stacks)) { state.stacks = d.stacks.filter(s => s && Array.isArray(s.ids)).map(s => ({ name: String(s.name || '').slice(0, 40), ids: s.ids.filter(i => state.sel[i]) })); state.cur = Math.min(+d.cur || 0, Math.max(0, state.stacks.length - 1)); }
   if (d.composeName) state.composeName = cleanFileName(d.composeName, null);
   applyGlobal(d.g);
   if (d.fills && typeof d.fills === 'object') Object.assign(FILL_EDITS, d.fills);
@@ -7358,14 +7369,22 @@ function loadCustom(id){
 function loadBlock(id){
   const b = BLOCKS.find(x => x.id === id);
   if (!b) return;
-  state.sel = {};
+  const multi = multiOn();
+  state.sel = otherPilesSel();
   state.folded = {};
-  b.apps.forEach(aid => { const a = byId(aid); if (a) state.sel[aid] = defaultsFor(a); });
+  const keep = Object.assign({}, state.sel);
+  b.apps.forEach(aid => { const a = byId(aid); if (a && !keep[aid]) state.sel[aid] = defaultsFor(a); });
   if (b.set) Object.keys(b.set).forEach(aid => {
-    if (state.sel[aid]) Object.assign(state.sel[aid], b.set[aid]);
+    if (state.sel[aid] && !keep[aid]) Object.assign(state.sel[aid], b.set[aid]);
   });
-  state.block = b.id;
-  state.composeName = 'docker-compose.' + b.file + '.yml';
+  if (multi) {
+    const p = state.stacks[state.cur];
+    if (/^(Pile|Stack) \d+$/.test(p.name)) p.name = blkT(b, 'name');
+    state.block = null;
+  } else {
+    state.block = b.id;
+    state.composeName = 'docker-compose.' + b.file + '.yml';
+  }
   $('#g_extnet').checked = true;
   setView('builder');
   build();
@@ -8905,9 +8924,76 @@ function renderGid(){
   const ids = Object.keys(s).filter(i => { const a = byId(i), c = s[i] || {}; return a && ((a.gpu && c.gpu && !(a.nvidia && c.gputype === 'nvidia')) || (a.nvidia && (c.gputype === 'intel-sycl' || c.gputype === 'amd-rocm'))); });
   return ids.length ? String(s[ids[0]].rendergid || 993) : '';
 }
+/* ══ Piles multiples ══
+   state.sel reste la sélection complète : réglages, bases partagées, ports et .env se calculent
+   comme pour une seule pile. Seule la sortie se découpe : un compose par pile, un seul .env,
+   un seul installation.sh. state.stacks = [{ name, ids }] ; moins de deux piles = mode classique. */
+function multiOn(){ return (state.stacks || []).length > 1; }
+function defPileName(n){ return (state.lang === 'en' ? 'Stack ' : 'Pile ') + n; }
+function ensureStacks(){
+  if (!state.stacks || !state.stacks.length) { state.stacks = [{ name: defPileName(1), ids: Object.keys(state.sel || {}) }]; state.cur = 0; }
+}
+function syncStacks(){
+  if (!state.stacks || !state.stacks.length) return;
+  const sel = state.sel || {};
+  state.stacks.forEach(s => { s.ids = (s.ids || []).filter((id, i, l) => sel[id] && l.indexOf(id) === i); });
+  if (!(state.cur >= 0 && state.cur < state.stacks.length)) state.cur = 0;
+  Object.keys(sel).forEach(id => { if (stackIdx(id) < 0) state.stacks[state.cur].ids.push(id); });
+}
+function stackIdx(id){ return (state.stacks || []).findIndex(s => (s.ids || []).includes(id)); }
+function pileSlug(name, i){
+  return String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || ('pile-' + (i + 1));
+}
+function pileSlugs(){
+  const seen = {};
+  return (state.stacks || []).map((s, i) => { let b = pileSlug(s.name, i), v = b, n = 2; while (seen[v]) v = b + '-' + (n++); seen[v] = 1; return v; });
+}
+/* Applis des autres piles, conservées quand on charge une pile toute faite dans la pile active. */
+function otherPilesSel(){
+  const keep = {};
+  if (!multiOn()) return keep;
+  state.stacks.forEach((s, i) => { if (i !== state.cur) s.ids.forEach(id => { if (state.sel[id]) keep[id] = state.sel[id]; }); });
+  state.stacks[state.cur].ids = [];
+  return keep;
+}
+/* Retire d'un service les dépendances vers une autre pile (depends_on ne traverse pas les projets)
+   et rattache un client routé à Gluetun par son nom de conteneur s'il est ailleurs. */
+function pileLocal(text, names){
+  const L = text.split('\n'), out = [];
+  for (let i = 0; i < L.length; i++) {
+    const l = L[i];
+    if (l === '    network_mode: "service:gluetun"' && !names.has('gluetun')) { out.push('    network_mode: "container:gluetun"'); continue; }
+    if (l === '    depends_on:') {
+      const kept = []; let j = i + 1;
+      while (j < L.length && /^ {6}/.test(L[j])) {
+        const lm = L[j].match(/^ {6}- (\S+)\s*$/), mm = L[j].match(/^ {6}([A-Za-z0-9_.-]+):\s*$/);
+        const blk = [L[j]]; let k = j + 1;
+        if (mm) while (k < L.length && /^ {8}/.test(L[k])) { blk.push(L[k]); k++; }
+        const nm = lm ? lm[1] : mm ? mm[1] : null;
+        if (!nm || names.has(nm)) kept.push(...blk);
+        j = k;
+      }
+      if (kept.length) out.push(l, ...kept);
+      i = j - 1; continue;
+    }
+    out.push(l);
+  }
+  return out.join('\n');
+}
+function multiNotices(){
+  if (!multiOn()) return [];
+  const fr = state.lang === 'fr', out = [], s = state.sel;
+  state.stacks.forEach(p => { if (!p.ids.length) out.push(['warn', (fr ? '<strong>« ' + escHtml(p.name) + ' » est vide</strong> : elle ne sera pas générée.' : '<strong>"' + escHtml(p.name) + '" is empty</strong>: it will not be generated.')]); });
+  const gi = stackIdx('gluetun');
+  if (gi >= 0) Object.keys(s).filter(i => byId(i) && byId(i).vpn && s[i].__vpn && stackIdx(i) !== gi).forEach(i => out.push(['warn',
+    (fr ? '<strong>' + byId(i).name + ' passe par Gluetun, qui est dans une autre pile.</strong> Ça marche, mais si Gluetun redémarre, ' + byId(i).name + ' perd le réseau jusqu\'à son propre redémarrage. Mets-les dans la même pile.'
+        : '<strong>' + byId(i).name + ' goes through Gluetun, which is in another stack.</strong> It works, but if Gluetun restarts, ' + byId(i).name + ' loses network until it restarts too. Put them in the same stack.')]));
+  return out;
+}
 function osPaths(os){ return OS_PATHS[os === undefined ? state.os : os] || OS_PATHS.debian; }
 /* Dossier de la pile : le même pour les commandes, le script et le guide. */
 function stackDir(){
+  if (multiOn()) return (state.sel && state.sel.dockge) ? '/opt/stacks' : (G().stack || osPaths().stack);
   const name = state.block ? (blockById(state.block) || {}).file : 'mediastack';
   if (state.sel && state.sel.dockge) return '/opt/stacks/' + name;
   return (G().stack || osPaths().stack) + (state.block ? '/' + name : '');
@@ -9622,7 +9708,7 @@ function G(){
     lan: cleanG('lan', $('#g_lan').value) || '192.168.1.0/24',
     host: cleanG('host', ($('#g_host') || {}).value || ''),
     stack: (cleanG('stack', ($('#g_stack') || {}).value || '')).replace(/\/+$/, ''),
-    extnet: $('#g_extnet').checked
+    extnet: $('#g_extnet').checked || multiOn()
   };
 }
 
@@ -11028,17 +11114,19 @@ function buildScript(C, M){
   const step = title => '\nstep ' + q((++n) + '. ' + title) + '\n';
   let o = '#!/usr/bin/env bash\n';
   o += '# ═══════════════════════════════════════════════════════════\n';
-  o += L('#  Installation', '#  Installation') + (state.block ? ' - ' + (blockById(state.block) || {}).name : '') + L(' - générée par Compose Builder\n', ' - generated by Compose Builder\n');
+  o += L('#  Installation', '#  Installation') + (M.stacks ? ' - ' + M.stacks.length + L(' piles', ' stacks') : state.block ? ' - ' + (blockById(state.block) || {}).name : '') + L(' - générée par Compose Builder\n', ' - generated by Compose Builder\n');
   o += '#\n';
-  o += L('#  Utilisation : place ce script à côté de ', '#  Usage: put this script next to ') + M.composeFile + L(' et de ', ' and ') + M.envFile + '\n';
+  o += L('#  Utilisation : place ce script à côté de ', '#  Usage: put this script next to ') + (M.stacks ? M.stacks.map(x => x.file).join(', ') : M.composeFile) + L(' et de ', ' and ') + M.envFile + '\n';
   o += L('#  puis lance :  bash installation.sh\n', '#  then run:  bash installation.sh\n');
   o += L('#  Relançable sans risque : les fichiers de config déjà présents ne sont jamais écrasés.\n', '#  Safe to re-run: existing config files are never overwritten.\n');
   o += '# ═══════════════════════════════════════════════════════════\n';
   o += 'set -Eeo pipefail\n';
   o += 'on_err(){ echo; echo ' + q(L('✗ Erreur ligne ', '✗ Error on line ')) + '"$1"' + q(L(' : arrêt du script. Corrige puis relance.', ': script stopped. Fix it and run again.')) + ' >&2; }\n';
   o += "trap 'on_err $LINENO' ERR\n\n";
+  const MS = M.stacks;
   o += 'STACK_DIR=' + q(M.dir) + '\n';
-  o += 'COMPOSE_SRC=' + q(M.composeFile) + '\n';
+  if (MS) o += 'STACKS=' + q(MS.map(x => x.slug).join(' ')) + L('   # une pile par dossier, dans l\'ordre de démarrage\n', '   # one stack per folder, in start order\n');
+  else o += 'COMPOSE_SRC=' + q(M.composeFile) + '\n';
   o += 'COMPOSE_DST=' + q(M.targetCompose) + '\n';
   o += 'ENV_SRC=' + q(M.envFile) + '\n';
   o += 'SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n';
@@ -11060,9 +11148,14 @@ function buildScript(C, M){
   o += 'command -v docker >/dev/null || { echo ' + q(noDocker) + '; exit 1; }\n';
   o += 'docker compose version >/dev/null 2>&1 || { echo ' + q(L('Le plugin « docker compose » est absent.', 'The "docker compose" plugin is missing.')) + '; exit 1; }\n';
   o += 'DOCKER="docker"; docker info >/dev/null 2>&1 || DOCKER="sudo docker"\n';
-  o += 'COMPOSE_PATH="$(find_file "$COMPOSE_SRC" || find_file "$COMPOSE_DST" || true)"\n';
+  if (MS) {
+    o += 'CF=()\nfor s in $STACKS; do\n';
+    o += '  p="$(find_file "docker-compose.$s.yml" || find_file "$s/$COMPOSE_DST" || true)"\n';
+    o += '  [ -n "$p" ] || { echo ' + q(L('Fichier introuvable : ', 'File not found: ')) + '"docker-compose.$s.yml"' + q(L(' - place-le à côté de ce script.', ' - put it next to this script.')) + '; exit 1; }\n';
+    o += '  CF+=("$p")\ndone\n';
+  } else o += 'COMPOSE_PATH="$(find_file "$COMPOSE_SRC" || find_file "$COMPOSE_DST" || true)"\n';
   o += 'ENV_PATH="$(find_file "$ENV_SRC" || find_file .env || true)"\n';
-  o += '[ -n "$COMPOSE_PATH" ] || { echo ' + q(L('Fichier introuvable : ', 'File not found: ')) + '"$COMPOSE_SRC"' + q(L(' - place-le à côté de ce script.', ' - put it next to this script.')) + '; exit 1; }\n';
+  if (!MS) o += '[ -n "$COMPOSE_PATH" ] || { echo ' + q(L('Fichier introuvable : ', 'File not found: ')) + '"$COMPOSE_SRC"' + q(L(' - place-le à côté de ce script.', ' - put it next to this script.')) + '; exit 1; }\n';
   o += '[ -n "$ENV_PATH" ] || { echo ' + q(L('Fichier introuvable : ', 'File not found: ')) + '"$ENV_SRC"' + q(L(' - place-le à côté de ce script.', ' - put it next to this script.')) + '; exit 1; }\n';
   const lateK = lateEnvKeys().map(x => x.k);
   o += 'TODO_LEFT="$(grep -nE ' + q('^[A-Za-z0-9_]+=.*' + TODO) + ' "$ENV_PATH"' + (lateK.length ? ' | grep -vE ' + q(':(' + lateK.join('|') + ')=') : '') + ' || true)"\n';
@@ -11072,7 +11165,7 @@ function buildScript(C, M){
   o += '  echo ' + q(L('Complète-les (bouton « Générer toutes les clés manquantes » dans Finalise ta pile, ou à la main), puis relance.', 'Fill them in (the "Generate all missing keys" button in Finish your stack, or by hand), then run again.')) + '\n';
   o += '  exit 1\nfi\n';
   if (pathTodo()) o += 'case ' + q(M.dir + ' ' + G().config + ' ' + G().data) + ' in *XXXX*|*/POOL/*) echo ' + q(L('Chemins à compléter : remplace XXXX ou POOL dans Tes réglages, puis retélécharge les fichiers. OMV : ls -d /srv/dev-disk-by-uuid-*  TrueNAS : sudo zpool list', 'Paths to complete: replace XXXX or POOL in Your settings, then download the files again. OMV: ls -d /srv/dev-disk-by-uuid-*  TrueNAS: sudo zpool list')) + '; exit 1;; esac\n';
-  o += 'DOM_LEFT="$(grep -nE ' + q('mondomaine\\.fr|mydomain\\.com') + ' "$COMPOSE_PATH" "$ENV_PATH" || true)"\n';
+  o += 'DOM_LEFT="$(grep -nE ' + q('mondomaine\\.fr|mydomain\\.com') + ' ' + (MS ? '"${CF[@]}"' : '"$COMPOSE_PATH"') + ' "$ENV_PATH" || true)"\n';
   o += 'if [ -n "$DOM_LEFT" ]; then\n  echo ' + q(L('Domaine d\'exemple encore présent, remplace-le par le tien dans le générateur puis retélécharge :', 'Example domain still present, replace it with yours in the generator then download again:')) + '\n  echo "$DOM_LEFT"\n  exit 1\nfi\n';
   if (!['windows', 'macos'].includes(state.os)) {
     // Disque de données non monté : tout serait créé sur le disque système, sans erreur.
@@ -11082,7 +11175,7 @@ function buildScript(C, M){
     o += '  ANS=o; if [ -t 0 ]; then read -r -p ' + q(L('Continuer quand même ? [o/N] ', 'Continue anyway? [y/N] ')) + ' ANS || true; fi\n';
     o += '  [[ "$ANS" =~ ^[oOyY] ]] || exit 1\nfi\n';
   }
-  o += 'info "compose : $COMPOSE_PATH"\ninfo "env     : $ENV_PATH"\n';
+  o += (MS ? 'for p in "${CF[@]}"; do info "compose : $p"; done\n' : 'info "compose : $COMPOSE_PATH"\n') + 'info "env     : $ENV_PATH"\n';
   const rd = byKey('render');
   if (rd) o += '\n# ' + cmdTitle(rd) + '\n' + rd.code.split('\n').map(l => l.trim() ? l + ' || true' : l).join('\n') + '\n';
 
@@ -11104,11 +11197,21 @@ function buildScript(C, M){
     }
   }
 
-  o += step(L('Mettre en place compose et .env', 'Put compose and .env in place'));
+  o += step(MS ? L('Mettre en place les piles et le .env commun', 'Put the stacks and the shared .env in place') : L('Mettre en place compose et .env', 'Put compose and .env in place'));
   o += 'sudo mkdir -p "$STACK_DIR"\n';
-  o += '[ "$COMPOSE_PATH" = "$STACK_DIR/$COMPOSE_DST" ] || sudo cp "$COMPOSE_PATH" "$STACK_DIR/$COMPOSE_DST"\n';
-  o += '[ "$ENV_PATH" = "$STACK_DIR/.env" ] || sudo cp "$ENV_PATH" "$STACK_DIR/.env"\n';
-  o += 'sudo chown "$(id -u):$(id -g)" "$STACK_DIR/$COMPOSE_DST" "$STACK_DIR/.env"\n';
+  if (MS) {
+    o += '[ "$ENV_PATH" = "$STACK_DIR/.env" ] || sudo cp "$ENV_PATH" "$STACK_DIR/.env"\n';
+    o += 'sudo chown "$(id -u):$(id -g)" "$STACK_DIR/.env"\n';
+    o += 'i=0\nfor s in $STACKS; do\n';
+    o += '  sudo mkdir -p "$STACK_DIR/$s" && sudo chown "$(id -u):$(id -g)" "$STACK_DIR/$s"\n';
+    o += '  [ "${CF[$i]}" = "$STACK_DIR/$s/$COMPOSE_DST" ] || cp "${CF[$i]}" "$STACK_DIR/$s/$COMPOSE_DST"\n';
+    o += '  ln -sfn ../.env "$STACK_DIR/$s/.env"' + L('   # un seul .env pour toutes les piles', '   # one .env for every stack') + '\n';
+    o += '  i=$((i+1))\ndone\n';
+  } else {
+    o += '[ "$COMPOSE_PATH" = "$STACK_DIR/$COMPOSE_DST" ] || sudo cp "$COMPOSE_PATH" "$STACK_DIR/$COMPOSE_DST"\n';
+    o += '[ "$ENV_PATH" = "$STACK_DIR/.env" ] || sudo cp "$ENV_PATH" "$STACK_DIR/.env"\n';
+    o += 'sudo chown "$(id -u):$(id -g)" "$STACK_DIR/$COMPOSE_DST" "$STACK_DIR/.env"\n';
+  }
   o += 'chmod 600 "$STACK_DIR/.env"\n';
   if (renderGid()) {
     o += 'RG="$( (getent group render 2>/dev/null || true) | cut -d: -f3)"\n';
@@ -11116,6 +11219,17 @@ function buildScript(C, M){
   }
   o += 'cd "$STACK_DIR"\n';
 
+  if (MS) {
+    o += step(L('Démarrer les piles', 'Start the stacks'));
+    o += 'dc(){ s=$1; shift; $DOCKER compose -f "$STACK_DIR/$s/$COMPOSE_DST" "$@"; }\n';
+    o += 'for s in $STACKS; do info "→ $s"; dc "$s" up -d; done\n';
+    o += 'info ' + q(L('Attente du démarrage des conteneurs (3 min max)…', 'Waiting for containers to start (3 min max)…')) + '\n';
+    o += 'for _ in $(seq 1 36); do\n';
+    o += "  W=0; for s in $STACKS; do dc \"$s\" ps --format '{{.State}} {{.Health}}' 2>/dev/null | grep -qE 'restarting|starting|created' && W=1; done\n";
+    o += '  [ "$W" = 1 ] || break\n  sleep 5\ndone\n';
+    o += 'for s in $STACKS; do info "── $s"; dc "$s" ps; done\n';
+    o += "BAD=\"$(for s in $STACKS; do dc \"$s\" ps -a --format '{{.Name}} {{.State}}'; done | grep -E 'restarting|exited|dead' || true)\"\n";
+  } else {
   o += step(L('Démarrer la pile', 'Start the stack'));
   o += '$DOCKER compose up -d\n';
   o += 'info ' + q(L('Attente du démarrage des conteneurs (3 min max)…', 'Waiting for containers to start (3 min max)…')) + '\n';
@@ -11124,7 +11238,8 @@ function buildScript(C, M){
   o += '  sleep 5\ndone\n';
   o += '$DOCKER compose ps\n';
   o += "BAD=\"$($DOCKER compose ps -a --format '{{.Name}} {{.State}}' | grep -E 'restarting|exited|dead' || true)\"\n";
-  o += 'if [ -n "$BAD" ]; then\n  echo ' + q(L('⚠ Conteneurs en échec :', '⚠ Failing containers:')) + '\n  echo "$BAD"\n  echo ' + q(L('Pour voir pourquoi : ', 'To see why: ')) + '"$DOCKER compose logs --tail=50 <nom>"\nfi\n';
+  }
+  o += 'if [ -n "$BAD" ]; then\n  echo ' + q(L('⚠ Conteneurs en échec :', '⚠ Failing containers:')) + '\n  echo "$BAD"\n  echo ' + q(L('Pour voir pourquoi : ', 'To see why: ')) + (MS ? '"$DOCKER logs --tail=50 <nom>"' : '"$DOCKER compose logs --tail=50 <nom>"') + '\nfi\n';
 
   if (byKey('ente-bucket')) {
     o += step(L("Créer le bucket MinIO d'Ente", "Create Ente's MinIO bucket"));
@@ -11152,7 +11267,7 @@ function buildScript(C, M){
     o += step(L('À faire après ce premier démarrage', 'To do after this first start'));
     o += 'echo ' + q(L('Clés API à renseigner dans ', 'API keys to fill in ')) + '"$STACK_DIR/.env"\' :\'\n';
     lateEnvKeys().forEach(x => { o += 'echo ' + q('  ' + x.k + '  ←  ' + lateWhere(x, false).replace(/&gt;/g, '>')) + '\n'; });
-    o += 'echo ' + q(L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose up -d') + '\n';
+    o += 'echo ' + q(MS ? L('Puis, pour chaque pile : cd ', 'Then, for each stack: cd ') + M.dir + '/<pile> && docker compose up -d' : L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose up -d') + '\n';
   }
   {
     const cf = byKey('conffiles'), g0 = G();
@@ -11162,7 +11277,7 @@ function buildScript(C, M){
       if (!lateK.length) o += step(L('À faire après ce premier démarrage', 'To do after this first start'));
       o += 'echo ' + q(L('Clés API à renseigner (' + TODO + ') une fois les applis configurées, sinon ces conteneurs redémarrent en boucle :', 'API keys to fill in (' + TODO + ') once the apps are set up, otherwise these containers keep restarting:')) + '\n';
       lateFiles.forEach(p => { o += 'echo ' + q('  ' + p) + '\n'; });
-      o += 'echo ' + q(L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose restart ' + lateIds.join(' ')) + '\n';
+      o += 'echo ' + q(MS ? L('Puis : docker restart ', 'Then: docker restart ') + lateIds.join(' ') : L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose restart ' + lateIds.join(' ')) + '\n';
     }
   }
   const urls = byKey('urls');
@@ -11183,6 +11298,7 @@ function buildScript(C, M){
   return o;
 }
 function build(){
+  syncStacks();
   saveSessionSoon();
   const g = G();
   const ids = Object.keys(state.sel);
@@ -11266,6 +11382,7 @@ function build(){
   }
   { const dn = dspNotice(); if (dn) notices.push(['info', dn]); }
   portfwNotices().forEach(n => notices.push(n));
+  multiNotices().forEach(n => notices.push(n));
   { const sn = sockNotice(); if (sn) notices.push(['info', sn]); }
   { const pn = pangolinNotice(); if (pn) notices.push(['warn', pn]); }
 
@@ -11479,7 +11596,7 @@ function build(){
   y += 'services:\n';
 
   // Ordre : gluetun d'abord, puis routés, puis le reste par catégorie
-  const order = [];
+  const order = [], svcText = {};
   if (gluetunOn) order.push('gluetun');
   routedIds.forEach(i => { if (!order.includes(i)) order.push(i); });
   APPS.filter(a => a.cat === 'data').forEach(a => { if (state.sel[a.id] && !order.includes(a.id)) order.push(a.id); });
@@ -11502,6 +11619,7 @@ function build(){
         S.lines.splice(insertAt, 0, ...pl);
       }
     }
+    const y0 = y.length;
     y += '\n  # ── ' + a.name + ' ' + '─'.repeat(Math.max(2, 52 - a.name.length)) + '\n';
     y += '  ' + id + ':\n';
     y += S.lines.join('\n') + '\n';
@@ -11511,7 +11629,43 @@ function build(){
       y += '\n  ' + ex.name + ':\n';
       y += ex.lines.map(l => l.replace(/\$RESTART/g, g.restart).replace(/\$\{NETWORK\}/g, g.net)).join('\n') + '\n';
     });
+    svcText[id] = y.slice(y0);
   });
+
+  // ── Piles multiples : un compose par pile, mêmes services, réseau partagé externe ──
+  let SO = null;
+  if (multiOn()) {
+    const slugs = pileSlugs(), dir = stackDir(), targetCompose = state.sel.dockge ? 'compose.yaml' : 'docker-compose.yml';
+    SO = [];
+    state.stacks.forEach((p, pi) => {
+      const mine = order.filter(i => p.ids.includes(i));
+      if (!mine.length) return;
+      const names = new Set();
+      mine.forEach(i => (svcText[i].match(/^  [A-Za-z0-9_.-]+:$/gm) || []).forEach(m => names.add(m.trim().slice(0, -1))));
+      let c = '# ═══════════════════════════════════════════════════════════\n';
+      c += '#  ' + targetCompose + tf('gen.stack0', '  -  pile « ') + p.name + tf('gen.stack1', ' »') + '\n';
+      c += tf('gen.c.on', '#  Généré le ') + now + '\n';
+      c += '#  ' + mine.length + ' service(s)\n#\n';
+      c += tf('gen.c.pileDir', '#  Dossier : ') + dir + '/' + slugs[pi] + tf('gen.c.pileEnv', '   (.env commun : lien vers ../.env)') + '\n';
+      c += '#    docker compose up -d\n';
+      c += '# ═══════════════════════════════════════════════════════════\n\n';
+      c += 'networks:\n  ' + g.net + ':\n    name: ' + g.net + '\n';
+      c += tf('gen.c.extnet', '    external: true    # créé une seule fois : docker network create ') + g.net + '\n';
+      const xn = {};
+      mine.forEach(i => ((byId(i) || {}).extraNet || []).forEach(n => { xn[n.name] = n; }));
+      Object.keys(xn).forEach(k => {
+        const n = xn[k];
+        c += '\n  ' + n.name + ':\n    name: ' + n.name + '\n    driver: bridge\n';
+        if (n.subnet) c += '    ipam:\n      config:\n        - subnet: "' + n.subnet + '"\n';
+        if (n.bridgeName) c += '    driver_opts:\n      com.docker.network.bridge.name: ' + n.bridgeName + '\n';
+      });
+      c += '\nservices:\n' + mine.map(i => pileLocal(svcText[i], names)).join('');
+      // Démarrage : d'abord les piles dont les autres dépendent (VPN, bases, proxy du socket).
+      const first = mine.some(i => i === 'gluetun' || i === 'docker-socket-proxy' || (byId(i) || {}).cat === 'data');
+      SO.push({ name: p.name, slug: slugs[pi], file: 'docker-compose.' + slugs[pi] + '.yml', compose: c, ids: mine, first });
+    });
+    SO = SO.filter(x => x.first).concat(SO.filter(x => !x.first));
+  }
 
   // ── .env ──
   let e = '';
@@ -12358,7 +12512,15 @@ function build(){
   if (g.extnet) add('network', "Créer le réseau partagé (une seule fois, toutes piles confondues)",
     'docker network create ' + g.net + ' 2>/dev/null || echo "' + tf('gen.k.netexists', 'réseau déjà présent') + '"');
 
-  add('files', "Déposer les fichiers et protéger les secrets",
+  if (SO) add('files', "Déposer les fichiers et protéger les secrets",
+    'cd ' + dir + '\n' +
+    tf('gen.k.drop', '#  place ici ') + SO.map(x => x.file).join(', ') + tf('gen.k.and', ' et ') + envFile + '\n' +
+    (state.os === 'windows' ? tf('gen.k.dropWin', '#  depuis Windows, tes Téléchargements sont dans /mnt/c/Users/<ton_utilisateur>/Downloads') + '\n' : '') +
+    (envFile !== '.env' ? 'mv ' + envFile + ' .env\n' : '') +
+    'chmod 600 .env\n' +
+    SO.map(x => 'mkdir -p ' + x.slug + ' && mv ' + x.file + ' ' + x.slug + '/' + targetCompose + ' && ln -sf ../.env ' + x.slug + '/.env').join('\n') + '\n' +
+    'grep ' + todoTok() + ' .env');
+  else add('files', "Déposer les fichiers et protéger les secrets",
     'cd ' + dir + '\n' +
     tf('gen.k.drop', '#  place ici ') + composeFile + tf('gen.k.and', ' et ') + envFile + '\n' +
     (state.os === 'windows' ? tf('gen.k.dropWin', '#  depuis Windows, tes Téléchargements sont dans /mnt/c/Users/<ton_utilisateur>/Downloads') + '\n' : '') +
@@ -12367,7 +12529,10 @@ function build(){
     'chmod 600 .env\n' +
     'grep ' + todoTok() + ' .env' + (lateEnvKeys().length ? tf('gen.k.lateLeft', '   # seules peuvent rester : ') + lateEnvKeys().map(x => x.k).join(', ') + tf('gen.k.lateLeft2', ' (à remplir après le premier démarrage)') : tf('gen.k.nothingLeft', '   # il ne doit rien rester')));
 
-  add('up', "Démarrer la pile",
+  if (SO) add('up', "Démarrer les piles",
+    SO.map(x => 'cd ' + dir + '/' + x.slug + ' && docker compose up -d').join('\n') + '\n' +
+    'docker ps --format "table {{.Names}}\\t{{.Status}}"');
+  else add('up', "Démarrer la pile",
     'cd ' + dir + '\n' +
     'docker compose up -d\n' +
     'docker compose ps');
@@ -12407,9 +12572,11 @@ function build(){
 
   window.__cmds = C;
 
-  const s = buildScript(C, { dir, composeFile, targetCompose, envFile, net: g.net });
+  const s = buildScript(C, { dir, composeFile, targetCompose, envFile, net: g.net, stacks: SO });
 
-  window.__out = { compose: y, env: envQuote(e), setup: s };
+  // Plusieurs piles : l'onglet compose les montre toutes, l'une après l'autre.
+  const yShown = SO ? SO.map(x => '# ┌──────── ' + x.file + '  →  ' + dir + '/' + x.slug + '/' + targetCompose + '\n' + x.compose).join('\n\n') : y;
+  window.__out = { compose: yShown, env: envQuote(e), setup: s, stacks: SO };
 
   // Signaler visuellement combien de secrets attendent dans le .env
   const filled = (e.match(new RegExp('^[A-Z_]+=(?!' + TODO_RE + ')(?!$).+$', 'gm')) || [])
@@ -12483,7 +12650,7 @@ function toast(msg){
    trouvent plus d'extension, et ajoutent .txt - d'où le « env.txt » obtenu.
    On exporte donc un nom ordinaire, que le guide renomme en .env. */
 function envFileName(){
-  const b = state.block ? (blockById(state.block) || {}).file : null;
+  const b = state.block && !multiOn() ? (blockById(state.block) || {}).file : null;
   return (b || 'mediastack') + '.env';
 }
 
@@ -12557,7 +12724,8 @@ $('#dlBtn').onclick = () => {
   const cn = state.composeName || 'docker-compose.yml';
   const sfx = state.block ? '.' + (blockById(state.block) || {}).file : '';
   const names = { compose: cn, env: envFileName(), setup: 'installation' + sfx + '.sh' };
-  download(names[state.out], state.out === 'setup' ? scriptText() : window.__out[state.out]);
+  if (state.out === 'compose' && window.__out.stacks) window.__out.stacks.forEach((x, i) => setTimeout(() => download(x.file, x.compose), i * 300));
+  else download(names[state.out], state.out === 'setup' ? scriptText() : window.__out[state.out]);
   toast(t('toast.dl'));
 };
 
@@ -12566,10 +12734,9 @@ $('#dlAllBtn').onclick = () => {
   if (window.__dlBlock) { toast(t('toast.dlBlocked')); return; }
   const cn = state.composeName || 'docker-compose.yml';
   const sfx = state.block ? '.' + (blockById(state.block) || {}).file : '';
-  download(cn, window.__out.compose);
-  setTimeout(() => download(envFileName(), window.__out.env), 300);
-  const sc = scriptText();
-  setTimeout(() => download('installation' + sfx + '.sh', sc), 600);
+  const files = window.__out.stacks ? window.__out.stacks.map(x => [x.file, x.compose]) : [[cn, window.__out.compose]];
+  files.push([envFileName(), window.__out.env], ['installation' + (window.__out.stacks ? '' : sfx) + '.sh', scriptText()]);
+  files.forEach((f, i) => setTimeout(() => download(f[0], f[1]), i * 300));
   toast(t('toast.dl3'));
 };
 
@@ -12577,7 +12744,7 @@ $('#createPileBtn').onclick = () => startSaveCurrentAsPile();
 
 $('#expBtn').onclick = () => {
   const g = G();
-  download('stack-config.json', JSON.stringify({ version: 1, global: g, apps: state.sel }, null, 2));
+  download('stack-config.json', JSON.stringify({ version: 1, global: g, apps: state.sel, stacks: multiOn() ? state.stacks : undefined }, null, 2));
   toast(t('toast.exported'));
 };
 
@@ -12921,6 +13088,10 @@ function importSelectionJson(txt){
     applyGlobal(d.global);
     state.sel = cleanSel(d.apps || {});
     state.folded = {};
+    // Piles : celles du fichier, sinon retour à une seule pile (l'import remplace la sélection).
+    state.stacks = Array.isArray(d.stacks) ? d.stacks.filter(s => s && Array.isArray(s.ids))
+      .map((s, i) => ({ name: String(s.name || '').replace(/[<>"]/g, '').slice(0, 40) || defPileName(i + 1), ids: s.ids.filter(id => state.sel[id]) })) : [];
+    state.cur = 0;
     renderNav(); renderApps(); build();
     toast(t('toast.imported'));
   } catch (e) { toast(t('toast.unreadable')); }
@@ -13175,13 +13346,55 @@ if (ghToken) prefetchAllStars();
   function appsHtml(){
     const counts = {}; APPS.forEach(a => { counts[a.cat] = (counts[a.cat] || 0) + 1; });
     return '<section class="xp-sec" data-sec="apps">' + head(L('Personnalise :', 'Customise:'), L('Touche une app pour l\'ajouter ou la retirer. Les ports en conflit se règlent tout seuls.', 'Tap an app to add or remove it. Port conflicts sort themselves out.'))
+      + pilesHtml()
       + '<input class="xp-search" id="xpQ" placeholder="' + L('Cherche une app… Jellyfin, Nextcloud, Immich', 'Search an app… Jellyfin, Nextcloud, Immich') + '" value="' + esc(query) + '">'
       + '<div class="xp-cats">' + '<button type="button" data-cat="all" class="' + (curCat === 'all' ? 'on' : '') + '">' + L('Toutes', 'All') + '<em>' + APPS.length + '</em></button>'
-      + '<button type="button" data-cat="sel" class="' + (curCat === 'sel' ? 'on' : '') + '">' + L('Sélectionnées', 'Selected') + '<em>' + Object.keys(state.sel).length + '</em></button>'
+      + '<button type="button" data-cat="sel" class="' + (curCat === 'sel' ? 'on' : '') + '">' + L('Sélectionnées', 'Selected') + '<em>' + selCount() + '</em></button>'
       + CATS.filter(c => counts[c.id]).map(c => '<button type="button" data-cat="' + c.id + '" class="' + (curCat === c.id ? 'on' : '') + '">' + esc(catName(c)) + '<em>' + counts[c.id] + '</em></button>').join('') + '</div>'
       + '<div class="xp-cats xp-subs" id="xpSubs">' + subsHtml() + '</div>'
       + '<div class="xp-apps" id="xpApps">' + appsGrid() + '</div>'
       + '<div class="xp-next"><button type="button" class="xp-btn dark" data-go="finish">' + L('Terminer', 'Finish') + ' · ' + Object.keys(state.sel).length + ' apps</button></div></section>';
+  }
+  /* Applis de la pile active (toutes en mode classique). */
+  function inCur(id){ return !!state.sel[id] && (!multiOn() || stackIdx(id) === state.cur); }
+  function selCount(){ return Object.keys(state.sel).filter(inCur).length; }
+  function pilesHtml(){
+    const st = (state.stacks && state.stacks.length) ? state.stacks : [{ name: defPileName(1), ids: Object.keys(state.sel) }];
+    const cur = (state.stacks && state.stacks.length) ? state.cur : 0;
+    return '<div class="xp-piles" id="xpPiles">' + st.map((s, i) => {
+      const n = s.ids.filter(id => state.sel[id]).length;
+      if (i === cur) return '<span class="xp-pile on"><input data-pname value="' + esc(s.name) + '" size="' + Math.max(4, s.name.length) + '" maxlength="40" spellcheck="false" aria-label="' + L('Nom de la pile', 'Stack name') + '" title="' + L('Renommer la pile', 'Rename the stack') + '"><em>' + n + '</em>'
+        + (st.length > 1 ? '<button type="button" data-pdel title="' + L('Supprimer cette pile (ses apps passent dans une autre)', 'Delete this stack (its apps move to another one)') + '">×</button>' : '') + '</span>';
+      return '<button type="button" class="xp-pile" data-pile="' + i + '">' + esc(s.name) + '<em>' + n + '</em></button>';
+    }).join('') + '<button type="button" class="xp-pile add" data-padd title="' + L('Une pile = un docker-compose.yml dans son propre dossier. Un seul .env et un seul installation.sh pour toutes.', 'A stack = a docker-compose.yml in its own folder. One .env and one installation.sh for all of them.') + '">+ ' + L('Ajouter une pile', 'Add a stack') + '</button></div>';
+  }
+  function refreshAppsSec(){ const sec = root.querySelector('[data-sec="apps"]'); if (sec) { sec.outerHTML = appsHtml(); wire(); } }
+  function wirePiles(){
+    root.querySelectorAll('[data-pile]').forEach(b => b.onclick = () => { state.cur = +b.dataset.pile; refreshAppsSec(); saveSessionSoon(); });
+    const add = root.querySelector('[data-padd]');
+    if (add) add.onclick = () => {
+      ensureStacks();
+      let n = state.stacks.length + 1; while (state.stacks.some(s => s.name === defPileName(n))) n++;
+      state.stacks.push({ name: defPileName(n), ids: [] }); state.cur = state.stacks.length - 1;
+      curCat = 'all'; query = ''; refreshAppsSec(); build(); clearTimeout(window.__xpFinT); window.__xpFinT = setTimeout(refreshFinish, 250);
+      const i = root.querySelector('[data-pname]'); if (i) { i.focus(); i.select(); }
+    };
+    const del = root.querySelector('[data-pdel]');
+    if (del) del.onclick = () => {
+      const i = state.cur, to = i > 0 ? i - 1 : 1, gone = state.stacks[i];
+      state.stacks[to].ids = state.stacks[to].ids.concat(gone.ids);
+      const dest = state.stacks[to].name;
+      state.stacks.splice(i, 1); state.cur = Math.min(to, state.stacks.length - 1);
+      if (state.stacks.length < 2) state.cur = 0;
+      toast(gone.ids.length ? L('Pile supprimée : ses apps sont dans « ', 'Stack deleted: its apps are in "') + dest + L(' »', '"') : L('Pile supprimée', 'Stack deleted'));
+      refreshAppsSec(); build(); clearTimeout(window.__xpFinT); window.__xpFinT = setTimeout(refreshFinish, 250);
+    };
+    const nm = root.querySelector('[data-pname]');
+    if (nm) {
+      nm.oninput = () => { nm.size = Math.max(4, nm.value.length); ensureStacks(); state.stacks[state.cur].name = nm.value.replace(/[<>"]/g, '').slice(0, 40); saveSessionSoon(); };
+      nm.onchange = () => { if (!nm.value.trim()) { state.stacks[state.cur].name = defPileName(state.cur + 1); nm.value = state.stacks[state.cur].name; } build(); refreshLight(); };
+      nm.onkeydown = e => { if (e.key === 'Enter') nm.blur(); };
+    }
   }
   function starBadge(a){
     const n = starsOf(a); if (n < 0) return '';
@@ -13200,7 +13413,7 @@ if (ghToken) prefetchAllStars();
   function shownApps(){
     const q = query.toLowerCase();
     if (q) return APPS.filter(a => a.name.toLowerCase().includes(q) || a.id.includes(q) || appDesc(a).toLowerCase().includes(q));
-    let list = APPS.filter(a => curCat === 'all' || (curCat === 'sel' ? state.sel[a.id] : a.cat === curCat));
+    let list = APPS.filter(a => curCat === 'all' || (curCat === 'sel' ? inCur(a.id) : a.cat === curCat));
     if (curCat !== 'all' && curCat !== 'sel' && curSub !== 'all') list = list.filter(a => subOf(a) === curSub);
     return list;
   }
@@ -13209,11 +13422,12 @@ if (ghToken) prefetchAllStars();
   function refreshGrid(){ const g = root && root.querySelector('#xpApps'); if (g) { g.innerHTML = appsGrid(); wireApps(); } }
   function appsGrid(){
     const q = query.toLowerCase();
-    let list = APPS.filter(a => curCat === 'all' || (curCat === 'sel' ? state.sel[a.id] : a.cat === curCat));
+    let list = APPS.filter(a => curCat === 'all' || (curCat === 'sel' ? inCur(a.id) : a.cat === curCat));
     if (curCat !== 'all' && curCat !== 'sel' && curSub !== 'all') list = list.filter(a => subOf(a) === curSub);
     if (q) list = APPS.filter(a => a.name.toLowerCase().includes(q) || a.id.includes(q) || appDesc(a).toLowerCase().includes(q));
     if (!list.length) return '<div class="xp-empty">' + L('Aucune app ne correspond.', 'No matching app.') + '</div>';
-    return list.map(a => '<button type="button" class="xp-app' + (state.sel[a.id] ? ' on' : '') + '" data-app="' + a.id + '" data-desc="' + esc(appDesc(a)) + '">' + icon(a) + '<div><b>' + esc(a.name) + starBadge(a) + '</b><span>' + esc(appDesc(a)) + '</span></div></button>').join('');
+    return list.map(a => { const o = state.sel[a.id] && !inCur(a.id) ? state.stacks[stackIdx(a.id)] : null;
+      return '<button type="button" class="xp-app' + (inCur(a.id) ? ' on' : o ? ' other' : '') + '" data-app="' + a.id + '" data-desc="' + esc(appDesc(a)) + '">' + (o ? '<i class="xp-ptag" title="' + L('Dans une autre pile : touche pour la déplacer ici', 'In another stack: tap to move it here') + '">' + esc(o.name) + '</i>' : '') + icon(a) + '<div><b>' + esc(a.name) + starBadge(a) + '</b><span>' + esc(appDesc(a)) + '</span></div></button>'; }).join('');
   }
   /* ── Finaliser : chaque app sélectionnée, ses réglages et ce qui manque ── */
   function shown(app, cfg, f){
@@ -13302,6 +13516,7 @@ if (ghToken) prefetchAllStars();
       h += '<div class="xp-alert ' + (n.classList.contains('err') ? 'err' : 'warn') + '">' + n.innerHTML + '</div>';
     });
     { const dn = dspNotice(); if (dn) h += '<div class="xp-alert info">' + dn + '</div>'; }
+    if (window.__out && window.__out.stacks) h += '<div class="xp-alert info"><strong>' + window.__out.stacks.length + L(' piles</strong>, chacune dans son dossier : ', ' stacks</strong>, each in its own folder: ') + window.__out.stacks.map(x => esc(x.name) + ' → <code>' + esc(stackDir() + '/' + x.slug) + '</code>').join(', ') + L('. Tu télécharges ', '. You download ') + window.__out.stacks.map(x => '<code>' + x.file + '</code>').join(', ') + L(', le .env et un seul installation.sh qui installe tout.', ', the .env and a single installation.sh that installs everything.') + '</div>';
     { const sn = sockNotice(); if (sn) h += '<div class="xp-alert info">' + sn + '</div>'; }
     if (!keys && !document.querySelector('#notices > .notice.err')) h += '<div class="xp-alert ok">' + L('Tout est cohérent : tu peux télécharger.', 'Everything is consistent: you can download.') + '</div>';
     h += '<div class="xp-next"><button type="button" class="xp-btn dark" id="xpDl">' + L('Télécharger mes 3 fichiers', 'Download my 3 files') + '</button>'
@@ -13458,7 +13673,7 @@ if (ghToken) prefetchAllStars();
       const k = b.dataset.blk;
       if (k.startsWith('custom:')) {
         const c = (state.custom || [])[+k.slice(7)]; if (!c) return;
-        state.sel = {}; const cs = cleanSel(c.sel || {}); Object.keys(cs).forEach(id => { const a = byId(id); if (a) state.sel[id] = Object.assign(defaultsFor(a), cs[id]); });
+        state.sel = otherPilesSel(); const keep = Object.assign({}, state.sel); const cs = cleanSel(c.sel || {}); Object.keys(cs).forEach(id => { const a = byId(id); if (a && !keep[id]) state.sel[id] = Object.assign(defaultsFor(a), cs[id]); });
         if (c.global && typeof applyGlobal === 'function') applyGlobal(c.global);
         state.block = null; build();
       } else loadBlock(k);
@@ -13480,18 +13695,26 @@ if (ghToken) prefetchAllStars();
     });
     wireSubs();
     wireApps();
+    wirePiles();
     const k = root.querySelector('#xpKeys'); if (k) k.onclick = () => { genAllSecrets(); renderApps(); build(); toast(L('Clés générées', 'Keys generated')); };
     const dl = root.querySelector('#xpDl'); if (dl) dl.onclick = () => { const b = $('#dlAllBtn'); if (b) b.click(); };
   }
   function wireApps(){
     root.querySelectorAll('[data-app]').forEach(b => b.onclick = () => {
       const id = b.dataset.app;
-      if (state.sel[id]) { delete state.sel[id]; delete state.folded[id]; }
-      else { state.sel[id] = defaultsFor(byId(id)); autoResolvePorts([id]); }
+      if (state.sel[id] && multiOn() && !inCur(id)) {
+        const from = state.stacks[stackIdx(id)];
+        from.ids = from.ids.filter(x => x !== id); state.stacks[state.cur].ids.push(id);
+        b.classList.remove('other'); const tg = b.querySelector('.xp-ptag'); if (tg) tg.remove();
+        toast(byId(id).name + L(' déplacée dans « ', ' moved to "') + state.stacks[state.cur].name + L(' »', '"'));
+      }
+      else if (state.sel[id]) { delete state.sel[id]; delete state.folded[id]; }
+      else { state.sel[id] = defaultsFor(byId(id)); if (multiOn()) state.stacks[state.cur].ids.push(id); autoResolvePorts([id]); }
       state.block = null;
-      b.classList.toggle('on', !!state.sel[id]);
+      b.classList.toggle('on', inCur(id));
       renderNav(); renderApps(); build();
-      const cnt = root.querySelector('[data-cat="sel"] em'); if (cnt) cnt.textContent = Object.keys(state.sel).length;
+      const cnt = root.querySelector('[data-cat="sel"] em'); if (cnt) cnt.textContent = selCount();
+      const pb = root.querySelector('#xpPiles'); if (pb) { pb.outerHTML = pilesHtml(); wirePiles(); }
       const fin = root.querySelector('[data-sec="apps"] .xp-next .xp-btn'); if (fin) fin.textContent = L('Terminer', 'Finish') + ' · ' + Object.keys(state.sel).length + ' apps';
       clearTimeout(window.__xpFinT); window.__xpFinT = setTimeout(refreshFinish, 250);
     });
