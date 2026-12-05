@@ -1902,7 +1902,7 @@ const APPS = [
   image:'fosrl/newt:latest',
   // Le fichier /tmp/healthy existe tant que le tunnel WireGuard vers Pangolin est établi.
   healthcheck:['[ -f /tmp/healthy ]','30s','5s',3],
-  desc:"Client du tunnel Pangolin. Établit une connexion WireGuard sortante vers ton VPS : aucun port à ouvrir sur ta box.",
+  desc:"Client du tunnel Pangolin. Établit une connexion WireGuard sortante vers ton VPS : aucun port à ouvrir sur ta box. Newt relie ton serveur (le site) au VPS Pangolin : il est indispensable pour publier tes services. À ne pas confondre avec la Pangolin CLI, qui est un client VPN pour tes appareils (PC, téléphone) et ne remplace pas Newt.",
   doc:'https://docs.pangolin.net/manage/sites/install-newt',
   fields:[
     { k:'endpoint', label:'URL du tableau de bord Pangolin', type:'text', def:'https://pangolin.mondomaine.fr' },
@@ -2226,7 +2226,7 @@ const APPS = [
 },
 {
   id:'sync-in', name:'Sync-in', cat:'cloud', verify:true, needsDb:['mysql'],
-  image:'syncin/server:latest',
+  image:'syncin/server:2',
   ports:[['6060','8080']], config:true, configPath:'/app/data',
   desc:"Partage et synchronisation de fichiers multi-utilisateurs, avec clients bureau et édition collaborative OnlyOffice. Nécessite MariaDB.",
   doc:'https://sync-in.com/docs/setup-guide/docker/',
@@ -2780,20 +2780,20 @@ const APPS = [
     { k:'dbpass', label:'Mot de passe de la base', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'},
     { k:'passkey', label:'Clé partagée agent (passkey)', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'},
     { k:'webhooksecret', label:'Secret des webhooks', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'},
-    { k:'jwtsecret', label:'Secret JWT', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'}
+    { k:'jwtsecret', label:'Secret JWT', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'},
+    { k:'manage', label:'Gérer les piles générées', type:'check', def:true, help:"Monte le dossier des piles dans l'agent Komodo, au même chemin que sur la machine. Dans Komodo, crée ensuite chaque pile en mode « Files on Server » avec le chemin de son dossier." }
   ]
 },
 {
   id:'dockhand', name:'Dockhand', cat:'docker', badge:'warn', verify:true,
   image:'fnsys/dockhand:latest',
-  ports:[['8116','8080']], config:true, configPath:'/data',
+  ports:[['8116','3000']], config:true, configPath:'/app/data',
   extraVols:['/var/run/docker.sock:/var/run/docker.sock'],
-  desc:"Interface moderne de gestion Docker : conteneurs en temps réel, éditeur visuel de piles, Git, terminal, logs. ⚠️ Licence BSL 1.1, gratuit en usage personnel.",
+  desc:"Interface moderne de gestion Docker : conteneurs en temps réel, éditeur visuel de piles, Git, terminal, logs. ⚠️ Licence BSL 1.1, gratuit en usage personnel. L'authentification s'active et le compte se crée dans ses réglages, au premier lancement.",
   doc:'https://dockhand.pro/manual/',
   fields:[
     { k:'webport', label:"Port de l'interface web", type:'number', def:8116 },
-    { k:'user', label:'Administrateur', type:'text', def:'admin' },
-    { k:'pass', label:'Mot de passe administrateur', type:'password', def:'', gen:'b64_18'}
+    { k:'manage', label:'Gérer les piles générées', type:'check', def:true, help:"Monte le dossier des piles au même chemin que sur la machine. Ajoute-le ensuite dans les chemins de piles externes de Dockhand : il adopte les piles générées et modifie leurs fichiers sur place." }
   ]
 },
 {
@@ -2807,7 +2807,7 @@ const APPS = [
 },
 {
   id:'arcane', name:'Arcane', cat:'docker',
-  image:'ghcr.io/getarcaneapp/arcane:latest',
+  image:'ghcr.io/getarcaneapp/manager:latest',
   ports:[['3552','3552']], config:true, configPath:'/app/data',
   extraVols:['/var/run/docker.sock:/var/run/docker.sock'],
   desc:"Interface moderne de gestion Docker : conteneurs, images, volumes, réseaux, graphiques d'utilisation. Se situe entre la simplicité de Dockge et la richesse de Portainer.",
@@ -2817,7 +2817,8 @@ const APPS = [
     { k:'url', label:'URL de l\'application', type:'text', def:'', help:'Vide : l\'adresse du serveur de Tes réglages est utilisée.' }
   ,
     { k:'enckey', label:'Clé de chiffrement', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'},
-    { k:'jwtsecret', label:'Secret JWT', type:'password', def:'', help:"Bouton « générer », ou : openssl rand -hex 32.", gen:'hex32'}
+    { k:'manage', label:'Gérer les piles générées', type:'check', def:true, help:"Monte le dossier des piles dans Arcane, au même chemin que sur la machine : il peut alors modifier, démarrer et arrêter les piles générées. Le chemin doit être identique des deux côtés, sinon les chemins relatifs des compose n'auraient pas le même sens pour Arcane et pour Docker." },
+    { k:'projdir', label:'Dossier des projets', type:'text', def:'', showIf:'manage', ph: () => defStackBase(), help:"Vide : le dossier des piles de Tes réglages. Les piles générées y sont rangées, chacune dans son sous-dossier." }
   ]
 },
 
@@ -2940,7 +2941,7 @@ const APPS = [
   doc:'https://docs.linuxserver.io/images/docker-swag/',
   fields:[
     { k:'url', label:'Domaine principal', type:'text', def:'example.com', help:"Le domaine dont tu as le contrôle, sans https:// ni sous-domaine." },
-    { k:'validation', label:'Méthode de validation', type:'select', def:'http', opts:['http','dns'], help:"« http » exige que le port 80 soit joignable depuis Internet. « dns » est obligatoire pour un certificat générique." },
+    { k:'validation', label:'Méthode de validation', type:'select', def:'dns', opts:['http','dns'], help:"« http » exige que le port 80 soit joignable depuis Internet. « dns » est obligatoire pour un certificat générique." },
     { k:'subdomains', label:'Sous-domaines couverts', type:'text', def:'wildcard', help:"Liste séparée par des virgules sans espace (ex. www,cloud,jellyfin), ou exactement « wildcard » pour un certificat générique - validation DNS uniquement." },
     { k:'dnsplugin', label:'Greffon DNS', type:'text', def:'cloudflare', help:"Uniquement si validation = dns. Renseigne ensuite tes identifiants dans config/dns-conf/<greffon>.ini." },
     { k:'email', label:"Courriel Let's Encrypt", type:'text', def:'', help:"Sert aux alertes d'expiration. Obligatoire avec ZeroSSL." },
@@ -2951,7 +2952,7 @@ const APPS = [
 },
 {
   id:'bunkerweb', name:'BunkerWeb', cat:'proxy',
-  image:'bunkerity/bunkerweb-all-in-one:1.6.18',
+  image:'bunkerity/bunkerweb-all-in-one:1.6.19',
   ports:[['7000','7000'],['80','8080'],['443','8443'],['443','8443','udp']],
   config:true, configPath:'/data',
   desc:"Reverse proxy durci avec pare-feu applicatif (ModSecurity, règles OWASP, anti-bot, limitation de débit) et interface web. Image tout-en-un, pour exposer des services sensibles.",
@@ -3358,23 +3359,11 @@ const APPS = [
 },
 {
   id:'guardian', name:'Guardian', cat:'extra',
-  image:'hydroshieldmkii/guardian-frontend:latest',
-  ports:[['3090','3000']],
-  desc:"Contrôle d'accès pour Plex : sessions en direct, approbation des appareils, limites de flux simultanés et plages horaires par utilisateur. Deux conteneurs.",
+  image:'hydroshieldmkii/guardian:latest',
+  ports:[['3090','3000']], config:true, configPath:'/app/data',
+  desc:"Contrôle d'accès pour Plex : sessions en direct, approbation des appareils, limites de flux simultanés et plages horaires par utilisateur.",
   doc:'https://github.com/HydroshieldMKII/Guardian',
   needs:['plex'],
-  extraServices:[{ name:'guardian-backend', lines:[
-    '    image: hydroshieldmkii/guardian-backend:latest',
-    '    container_name: guardian-backend',
-    '    networks:',
-    '      - ${NETWORK}',
-    '    environment:',
-    '      - NODE_ENV=production',
-    '      - DATABASE_PATH=/app/data/plex-guard.db',
-    '    volumes:',
-    '      - ${CONFIG_ROOT}/guardian:/app/data',
-    '    restart: $RESTART'
-  ]}],
   fields:[ { k:'webport', label:"Port de l'interface web", type:'number', def:3090 } ]
 },
 {
@@ -3862,27 +3851,28 @@ const APPS = [
   extraVols:['${CONFIG_ROOT}/karakeep/data:/data'],
   extraServices:[
     { name:'karakeep-chrome', lines:[
-      '    image: gcr.io/zenika-hub/alpine-chrome:124',
+      '    image: ghcr.io/karakeep-app/karakeep-chrome:release',
       '    container_name: karakeep-chrome',
+      '    init: true',
       '    networks:',
       '      - ${NETWORK}',
       '    command:',
-      '      - --no-sandbox',
       '      - --disable-gpu',
       '      - --disable-dev-shm-usage',
-      '      - --remote-debugging-address=0.0.0.0',
-      '      - --remote-debugging-port=9222',
       '      - --hide-scrollbars',
+      '      - --disable-blink-features=AutomationControlled',
+      '      - --window-size=1440,900',
       '    restart: $RESTART'
     ]},
     { name:'karakeep-meilisearch', lines:[
-      '    image: getmeili/meilisearch:v1.41.0',
+      '    image: getmeili/meilisearch:v1.55.0',
       '    container_name: karakeep-meilisearch',
       '    networks:',
       '      - ${NETWORK}',
       '    environment:',
       '      - MEILI_NO_ANALYTICS=true',
       '      - MEILI_MASTER_KEY=${KARAKEEP_MEILI_KEY}',
+      '      - MEILI_EXPERIMENTAL_DUMPLESS_UPGRADE=true',   // base d\'une version plus ancienne migrée au démarrage
       '    volumes:',
       '      - ${CONFIG_ROOT}/karakeep/meilisearch:/meili_data',
       '    restart: $RESTART'
@@ -3921,13 +3911,14 @@ const APPS = [
   extraVols:['${CONFIG_ROOT}/linkwarden/data:/data/data'],
   extraServices:[
     { name:'linkwarden-meilisearch', lines:[
-      '    image: getmeili/meilisearch:v1.12.8',
+      '    image: getmeili/meilisearch:v1.13.3',
       '    container_name: linkwarden-meilisearch',
       '    networks:',
       '      - ${NETWORK}',
       '    environment:',
       '      - MEILI_NO_ANALYTICS=true',
       '      - MEILI_MASTER_KEY=${LINKWARDEN_MEILI_KEY}',
+      '      - MEILI_EXPERIMENTAL_DUMPLESS_UPGRADE=true',   // base d\'une version plus ancienne migrée au démarrage
       '    volumes:',
       '      - ${CONFIG_ROOT}/linkwarden/meilisearch:/meili_data',
       '    restart: $RESTART'
@@ -4211,7 +4202,7 @@ const APPS = [
 },
 {
   id:'grafana', name:'Grafana', cat:'monitor',
-  image:'grafana/grafana-oss:latest',
+  image:'grafana/grafana:latest',
   ports:[['3095','3000']],
   extraVols:['${CONFIG_ROOT}/grafana:/var/lib/grafana'],
   userDirective:true,
@@ -6377,6 +6368,12 @@ en: {
   "s.Sinon un conteneur Memcached dédié (yopass-memcached) est ajouté. Nécessite que Redis ou Valkey soit sélectionné.": "Otherwise a dedicated Memcached container (yopass-memcached) is added. Requires Redis or Valkey to be selected.",
   "s.ProtonVPN et PIA : port obtenu automatiquement, et transmis à qBittorrent s'il est routé. AirVPN, Windscribe ou « custom » : port réservé dans ton espace client, à indiquer ci-dessous. Mullvad, NordVPN, Surfshark et IVPN n'en proposent pas. Chez ProtonVPN, la configuration WireGuard doit avoir été générée avec l'option NAT-PMP activée.": "ProtonVPN and PIA: port obtained automatically, and passed to qBittorrent if it is routed. AirVPN, Windscribe or \"custom\": port reserved in your client area, to enter below. Mullvad, NordVPN, Surfshark and IVPN do not offer it. With ProtonVPN, the WireGuard configuration must have been generated with NAT-PMP enabled.",
   "s.Uniquement sous SELinux (Fedora, RHEL) : sans lui, l'accès au socket y est bloqué. Inutile ailleurs.": "Only under SELinux (Fedora, RHEL): without it, socket access is blocked there. Useless elsewhere.",
+  "s.Gérer les piles générées": "Manage the generated stacks",
+  "s.Dossier des projets": "Projects folder",
+  "s.Monte le dossier des piles dans Arcane, au même chemin que sur la machine : il peut alors modifier, démarrer et arrêter les piles générées. Le chemin doit être identique des deux côtés, sinon les chemins relatifs des compose n'auraient pas le même sens pour Arcane et pour Docker.": "Mounts the stacks folder into Arcane, at the same path as on the machine: it can then edit, start and stop the generated stacks. The path must be identical on both sides, otherwise relative paths in the compose files would not mean the same thing to Arcane and to Docker.",
+  "s.Vide : le dossier des piles de Tes réglages. Les piles générées y sont rangées, chacune dans son sous-dossier.": "Empty: the stacks folder from Your settings. The generated stacks go there, each in its own subfolder.",
+  "s.Monte le dossier des piles au même chemin que sur la machine. Ajoute-le ensuite dans les chemins de piles externes de Dockhand : il adopte les piles générées et modifie leurs fichiers sur place.": "Mounts the stacks folder at the same path as on the machine. Then add it to Dockhand's external stack paths: it adopts the generated stacks and edits their files in place.",
+  "s.Monte le dossier des piles dans l'agent Komodo, au même chemin que sur la machine. Dans Komodo, crée ensuite chaque pile en mode « Files on Server » avec le chemin de son dossier.": "Mounts the stacks folder into the Komodo agent, at the same path as on the machine. In Komodo, then create each stack in \"Files on Server\" mode with its folder path.",
   "s.Port redirigé (fournisseur)": "Forwarded port (provider)",
   "s.AirVPN, Windscribe, « custom » : le port réservé chez ton fournisseur. Gluetun l'ouvre dans son pare-feu. Mets le même comme port d'écoute du client torrent. Inutile pour ProtonVPN et PIA.": "AirVPN, Windscribe, \"custom\": the port reserved with your provider. Gluetun opens it in its firewall. Use the same one as the torrent client's listening port. Not needed for ProtonVPN and PIA.",
   "s.Synchronise abonnements et positions d'écoute avec les apps compatibles GPodder (AntennaPod…).": "Syncs subscriptions and playback positions with GPodder-compatible apps (AntennaPod…).",
@@ -6621,7 +6618,7 @@ en: {
   "app.soularr.desc": "What Lidarr cannot find on trackers, Soularr looks for on Soulseek through slskd. config.ini generated, API keys to fill in.",
   "app.podfetch.desc": "Podcast manager: subscriptions, automatic episode downloading, built-in player. The only one in the catalogue for this format.",
   "app.funkwhale.desc": "Federated (ActivityPub), multi-user music server. 3 containers (front, API, Celery worker) on top of the shared databases.",
-  "app.newt.desc": "Client for the Pangolin tunnel. Opens an outbound WireGuard connection to your VPS: no port to open on your router.",
+  "app.newt.desc": "Client for the Pangolin tunnel. Opens an outbound WireGuard connection to your VPS: no port to open on your router. Newt links your server (the site) to the Pangolin VPS: it is required to publish your services. Not to be confused with the Pangolin CLI, a VPN client for your devices (PC, phone) that does not replace Newt.",
   "app.wizarr.desc": "Invitations to your media server: the guest creates an account from a link and follows an onboarding flow. Works with Jellyfin, Plex, Emby, Audiobookshelf, Komga and Kavita.",
   "app.homepage.desc": "Home page that gathers all your services and shows their live statistics through their APIs. Configured in YAML.",
   "app.arr-dashboard.desc": "Drives your whole *arr stack from one screen: queues, calendar, searches and instance health, with multi-user support.",
@@ -6678,7 +6675,7 @@ en: {
   "app.authentik.desc": "Complete identity provider: SSO, SAML, OIDC, LDAP, access policies. Requires PostgreSQL. The generator produces the server and the worker.",
   "app.crowdsec.desc": "Collaborative intrusion detection: analyses your logs and blocks addresses reported by the community. To be paired with a bouncer on your reverse proxy.",
   "app.komodo.desc": "Docker/Compose build and deployment across several servers: stacks, Git integration, remote agents, automated procedures. Ships its own database and a local agent.",
-  "app.dockhand.desc": "Modern Docker management interface: live containers, visual stack editor, Git, terminal, logs. ⚠️ BSL 1.1 licence, free for personal use.",
+  "app.dockhand.desc": "Modern Docker management interface: live containers, visual stack editor, Git, terminal, logs. ⚠️ BSL 1.1 licence, free for personal use. Authentication is turned on and the account created in its settings, on first launch.",
   "app.dockge.desc": "Docker Compose stack manager with visual YAML editing and live logs. By the author of Uptime Kuma. The perfect companion to this generator.",
   "app.arcane.desc": "Modern Docker management interface: containers, images, volumes, networks, usage charts. Sits between Dockge's simplicity and Portainer's richness.",
   "app.traefik.desc": "Reverse proxy that discovers your containers through Docker labels and obtains Let's Encrypt certificates on its own. It is also Pangolin's internal proxy.",
@@ -6717,7 +6714,7 @@ en: {
   "app.domainlocker.desc": "Tracking for your domain names: expiry, TLS certificates, DNS records, alerts before deadlines. A companion container handles the scheduled jobs.",
   "app.kometa.desc": "Generates collections, posters and enriched metadata in your library. Plex-oriented, partial Jellyfin support. Demanding YAML configuration.",
   "app.whisparr.desc": "The *arr dedicated to adult content. Works exactly like Sonarr and Radarr, with which it shares indexers and download clients.",
-  "app.guardian.desc": "Access control for Plex: live sessions, device approval, concurrent stream limits and per-user time windows. Two containers.",
+  "app.guardian.desc": "Access control for Plex: live sessions, device approval, concurrent stream limits and per-user time windows.",
   "app.shelfmark.desc": "Book and audiobook search interface that talks to Prowlarr and qBittorrent. The most complete answer to the gap left by Readarr's demise.",
   "app.droppedneedle.desc": "Music requests and discovery with its own library engine (analysis, acoustic fingerprinting, tagging). Drives slskd or SABnzbd without Lidarr. Formerly MusicSeerr.",
   "app.sonobarr.desc": "Music discovery: cross-references your Lidarr library with Last.fm recommendations and adds related artists in one click. Multi-user.",
@@ -8928,6 +8925,16 @@ function renderGid(){
    state.sel reste la sélection complète : réglages, bases partagées, ports et .env se calculent
    comme pour une seule pile. Seule la sortie se découpe : un compose par pile, un seul .env,
    un seul installation.sh. state.stacks = [{ name, ids }] ; moins de deux piles = mode classique. */
+/* Dossier qui contient les piles. Dockge impose /opt/stacks ; Arcane peut en fixer un autre. */
+function defStackBase(){ return (state.sel && state.sel.dockge) ? '/opt/stacks' : (G().stack || osPaths().stack); }
+function mgrDir(){
+  const a = state.sel && state.sel.arcane;
+  const own = (a && a.manage !== false && a.projdir && !state.sel.dockge) ? String(cleanG('stack', String(a.projdir))).replace(/\/+$/, '') : '';
+  return own || defStackBase();
+}
+/* Gestionnaires de piles qui montent ce dossier au même chemin que sur l'hôte. */
+function stackMgrs(){ return ['arcane', 'dockhand', 'komodo'].filter(i => state.sel && state.sel[i] && state.sel[i].manage !== false); }
+function arcaneManages(){ return !!(state.sel && state.sel.arcane && state.sel.arcane.manage !== false); }
 function multiOn(){ return (state.stacks || []).length > 1; }
 function defPileName(n){ return (state.lang === 'en' ? 'Stack ' : 'Pile ') + n; }
 function ensureStacks(){
@@ -8993,9 +9000,10 @@ function multiNotices(){
 function osPaths(os){ return OS_PATHS[os === undefined ? state.os : os] || OS_PATHS.debian; }
 /* Dossier de la pile : le même pour les commandes, le script et le guide. */
 function stackDir(){
-  if (multiOn()) return (state.sel && state.sel.dockge) ? '/opt/stacks' : (G().stack || osPaths().stack);
+  if (multiOn()) return mgrDir();
   const name = state.block ? (blockById(state.block) || {}).file : 'mediastack';
-  if (state.sel && state.sel.dockge) return '/opt/stacks/' + name;
+  // Un gestionnaire de piles ne voit que les sous-dossiers de son dossier de projets.
+  if ((state.sel && state.sel.dockge) || stackMgrs().length) return mgrDir() + '/' + name;
   return (G().stack || osPaths().stack) + (state.block ? '/' + name : '');
 }
 function applyOsDefaults(prev, next){
@@ -9782,7 +9790,7 @@ function portsOf(app, cfg){
       // donc le port DANS le conteneur, les deux côtés doivent suivre.
       if (p === app.ports[0]) { host = String(cfg.port || 1883); cont = host; }
     } else if (app.id === 'komga') {
-      // KOMGA_PORT change le port DANS le conteneur : hôte = conteneur.
+      // SERVER_PORT change le port DANS le conteneur : hôte = conteneur.
       if (p === app.ports[0]) { host = String(cfg.webport || 25600); cont = host; }
     } else if (app.id === 'tdarr') {
       // webUIPort change le port DANS le conteneur : hôte = conteneur. 8266 (serveur) reste fixe.
@@ -9997,8 +10005,6 @@ function buildService(app, cfg, g, routed){
     if (cfg.countries && cfg.provider !== 'custom') env.push('SERVER_COUNTRIES=' + cfg.countries);
     env.push('FIREWALL=on');
     env.push('FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET},172.16.0.0/12');
-    env.push('DOT=off');
-    env.push('DNS_ADDRESS=127.0.0.1');
     const pf = pfMode(cfg);
     if (pf === 'native') {
       env.push('VPN_PORT_FORWARDING=on');
@@ -10096,7 +10102,7 @@ function buildService(app, cfg, g, routed){
     env.push('SCRIPT_INTERVAL=' + (cfg.interval || 300));
     env.push('WEBUI_ENABLED=true');
   }
-  if (app.id === 'komga') env.push('KOMGA_PORT=' + (cfg.webport || 25600));
+  if (app.id === 'komga') env.push('SERVER_PORT=' + (cfg.webport || 25600));
   if (app.id === 'navidrome') {
     env.push('ND_SCANNER_SCHEDULE=' + (cfg.scansched || '1h'));
     env.push('ND_LOGLEVEL=info');
@@ -10147,9 +10153,14 @@ function buildService(app, cfg, g, routed){
     if (cfg.url) env.push('APP_URL=' + cfg.url);
   }
   if (app.id === 'arcane') {
-    env.push('APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':3552'));
-    env.push('ENCRYPTION_KEY=${ARCANE_ENCRYPTION_KEY}');
-    env.push('JWT_SECRET=${ARCANE_JWT_SECRET}');
+    // Arcane 3 refuse de démarrer avec les anciens noms (APP_URL, ENCRYPTION_KEY) ; JWT_SECRET n'existe plus.
+    env.push('ARCANE_APP_URL=' + (cfg.url || 'http://' + srvHost(app.id) + ':' + (cfg.webport || 3552)));
+    env.push('ARCANE_ENCRYPTION_KEY=${ARCANE_ENCRYPTION_KEY}');
+    if (cfg.manage !== false) {
+      env.push('ARCANE_PROJECTS_DIRECTORY=' + mgrDir());
+      env.push('PUID=${PUID}');   // lit les .env des piles (600, propriétaire PUID:PGID)
+      env.push('PGID=${PGID}');
+    }
   }
   if (app.id === 'obsidian-livesync') {
     env.push('COUCHDB_USER=' + (cfg.user || 'admin'));
@@ -10277,7 +10288,6 @@ function buildService(app, cfg, g, routed){
     env.push('AUTHENTIK_POSTGRESQL__NAME=authentik');
     env.push('AUTHENTIK_POSTGRESQL__PASSWORD=${POSTGRES_PASSWORD}');
   }
-  if (app.id === 'guardian') env.push('NODE_ENV=production');
   if (app.id === 'postgres') {
     env.push('POSTGRES_DB=' + (cfg.dbname || 'appdb'));
     env.push('POSTGRES_USER=${POSTGRES_USER}');
@@ -10373,10 +10383,6 @@ function buildService(app, cfg, g, routed){
     env.push('KOMODO_WEBHOOK_SECRET=${KOMODO_WEBHOOK_SECRET}');
     env.push('KOMODO_JWT_SECRET=${KOMODO_JWT_SECRET}');
     if (cfg.url) env.push('KOMODO_HOST=' + cfg.url);
-  }
-  if (app.id === 'dockhand') {
-    env.push('ADMIN_USERNAME=' + (cfg.user || 'admin'));
-    env.push('ADMIN_PASSWORD=${DOCKHAND_PASSWORD}');
   }
   // Sans cette variable, Dockge cherche ses piles ailleurs que dans le dossier monté.
   if (app.id === 'dockge') env.push('DOCKGE_STACKS_DIR=/opt/stacks');
@@ -10927,6 +10933,8 @@ function buildService(app, cfg, g, routed){
   else if (app.data) vols.push('${DATA_ROOT}:/data');
   if (app.id === 'homepage' && cfg.docksock) vols.push('/var/run/docker.sock:/var/run/docker.sock:ro');
   if (app.id === 'newt' && cfg.docksock) vols.push('/var/run/docker.sock:/var/run/docker.sock:ro');
+  // Gestionnaires de piles : dossier des piles au même chemin dans le conteneur et sur l'hôte.
+  if ((app.id === 'arcane' || app.id === 'dockhand') && cfg.manage !== false) vols.push(mgrDir() + ':' + mgrDir());
   if (app.id === 'portainer') vols.push('/var/run/docker.sock:/var/run/docker.sock');
   if (app.id === 'dozzle') vols.push('/var/run/docker.sock:/var/run/docker.sock:ro');
   if (app.id === 'watchtower') vols.push('/var/run/docker.sock:/var/run/docker.sock');
@@ -11199,23 +11207,45 @@ function buildScript(C, M){
 
   o += step(MS ? L('Mettre en place les piles et le .env commun', 'Put the stacks and the shared .env in place') : L('Mettre en place compose et .env', 'Put compose and .env in place'));
   o += 'sudo mkdir -p "$STACK_DIR"\n';
+  // Propriétaire des fichiers de la pile : l'utilisateur qui lance le script, ou PUID:PGID si Arcane
+  // les gère (il tourne sous PUID:PGID et doit pouvoir lire les .env en 600).
+  o += 'OWN=' + (arcaneManages() ? q(G().puid + ':' + G().pgid) : '"$(id -u):$(id -g)"') + '\n';
+  // Un .env déjà en place et plus récent que celui téléchargé a été modifié sur le serveur : on le garde.
+  o += 'if [ "$ENV_PATH" != "$STACK_DIR/.env" ]; then\n';
+  o += '  if [ -e "$STACK_DIR/.env" ] && [ "$STACK_DIR/.env" -nt "$ENV_PATH" ]; then info ' + q(L('.env du serveur plus récent que celui téléchargé : conservé', 'Server .env newer than the downloaded one: kept')) + '; else sudo cp "$ENV_PATH" "$STACK_DIR/.env"; fi\nfi\n';
   if (MS) {
-    o += '[ "$ENV_PATH" = "$STACK_DIR/.env" ] || sudo cp "$ENV_PATH" "$STACK_DIR/.env"\n';
-    o += 'sudo chown "$(id -u):$(id -g)" "$STACK_DIR/.env"\n';
     o += 'i=0\nfor s in $STACKS; do\n';
-    o += '  sudo mkdir -p "$STACK_DIR/$s" && sudo chown "$(id -u):$(id -g)" "$STACK_DIR/$s"\n';
-    o += '  [ "${CF[$i]}" = "$STACK_DIR/$s/$COMPOSE_DST" ] || cp "${CF[$i]}" "$STACK_DIR/$s/$COMPOSE_DST"\n';
-    o += '  ln -sfn ../.env "$STACK_DIR/$s/.env"' + L('   # un seul .env pour toutes les piles', '   # one .env for every stack') + '\n';
+    o += '  sudo mkdir -p "$STACK_DIR/$s" && sudo chown "$OWN" "$STACK_DIR/$s"\n';
+    o += '  [ "${CF[$i]}" = "$STACK_DIR/$s/$COMPOSE_DST" ] || sudo cp "${CF[$i]}" "$STACK_DIR/$s/$COMPOSE_DST"\n';
+    o += '  sudo chown "$OWN" "$STACK_DIR/$s/$COMPOSE_DST"\n';
     o += '  i=$((i+1))\ndone\n';
   } else {
     o += '[ "$COMPOSE_PATH" = "$STACK_DIR/$COMPOSE_DST" ] || sudo cp "$COMPOSE_PATH" "$STACK_DIR/$COMPOSE_DST"\n';
-    o += '[ "$ENV_PATH" = "$STACK_DIR/.env" ] || sudo cp "$ENV_PATH" "$STACK_DIR/.env"\n';
-    o += 'sudo chown "$(id -u):$(id -g)" "$STACK_DIR/$COMPOSE_DST" "$STACK_DIR/.env"\n';
+    o += 'sudo chown "$OWN" "$STACK_DIR/$COMPOSE_DST"\n';
   }
-  o += 'chmod 600 "$STACK_DIR/.env"\n';
+  o += 'sudo chown "$OWN" "$STACK_DIR/.env"\nsudo chmod 600 "$STACK_DIR/.env"\n';
   if (renderGid()) {
     o += 'RG="$( (getent group render 2>/dev/null || true) | cut -d: -f3)"\n';
-    o += 'if [ -n "$RG" ] && ! grep -qx "RENDER_GID=$RG" "$STACK_DIR/.env"; then sed -i "s/^RENDER_GID=[0-9]*/RENDER_GID=$RG/" "$STACK_DIR/.env"; info ' + q(L('GID du groupe render de cette machine écrit dans .env : ', 'This machine\'s render group GID written to .env: ')) + '"$RG"; fi\n';
+    o += 'if [ -n "$RG" ] && ! sudo grep -qx "RENDER_GID=$RG" "$STACK_DIR/.env"; then sudo sed -i "s/^RENDER_GID=[0-9]*/RENDER_GID=$RG/" "$STACK_DIR/.env"; info ' + q(L('GID du groupe render de cette machine écrit dans .env : ', 'This machine\'s render group GID written to .env: ')) + '"$RG"; fi\n';
+  }
+  if (MS) {
+    // docker compose (et Arcane) ne lisent que le .env du dossier de la pile. Chaque pile reçoit le sien,
+    // limité aux variables que son compose utilise : elle ne voit pas les secrets des autres.
+    o += 'for s in $STACKS; do\n';
+    o += '  E="$STACK_DIR/$s/.env"\n';
+    o += '  [ ! -L "$E" ] || sudo unlink "$E"' + L('   # ancien lien vers le .env commun', '   # old link to the shared .env') + '\n';
+    o += "  K=\"$(grep -oE '\\$\\{[A-Za-z_][A-Za-z0-9_]*' \"$STACK_DIR/$s/$COMPOSE_DST\" | cut -c3- | sort -u | paste -sd'|' -)\"\n";
+    o += '  { echo ' + q(L('# Écrit par installation.sh depuis ', '# Written by installation.sh from ')) + '"$STACK_DIR/.env"' + q(L(' : modifie plutôt celui-ci, puis relance le script.', ': edit that one instead, then run the script again.')) + '\n';
+    o += '    [ -z "$K" ] || sudo grep -E "^($K)=" "$STACK_DIR/.env" || true; } | sudo tee "$E" >/dev/null\n';
+    o += '  sudo chown "$OWN" "$E" && sudo chmod 600 "$E"\n';
+    o += 'done\n';
+  }
+  if (arcaneManages()) {
+    // Arcane fusionne ce fichier avec le .env de chaque projet : seulement les réglages communs, aucun secret.
+    const ge = mgrDir() + '/.env.global';
+    o += 'if [ ! -e ' + q(ge) + ' ]; then\n';
+    o += "  sudo grep -E '^(PUID|PGID|UMASK|TZ|DATA_ROOT|CONFIG_ROOT)=' \"$STACK_DIR/.env\" | sudo tee " + q(ge) + ' >/dev/null\n';
+    o += '  sudo chown "$OWN" ' + q(ge) + ' && sudo chmod 600 ' + q(ge) + '\nfi\n';
   }
   o += 'cd "$STACK_DIR"\n';
 
@@ -11267,7 +11297,7 @@ function buildScript(C, M){
     o += step(L('À faire après ce premier démarrage', 'To do after this first start'));
     o += 'echo ' + q(L('Clés API à renseigner dans ', 'API keys to fill in ')) + '"$STACK_DIR/.env"\' :\'\n';
     lateEnvKeys().forEach(x => { o += 'echo ' + q('  ' + x.k + '  ←  ' + lateWhere(x, false).replace(/&gt;/g, '>')) + '\n'; });
-    o += 'echo ' + q(MS ? L('Puis, pour chaque pile : cd ', 'Then, for each stack: cd ') + M.dir + '/<pile> && docker compose up -d' : L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose up -d') + '\n';
+    o += 'echo ' + q(MS ? L('Puis relance : bash installation.sh (le .env de chaque pile est réécrit)', 'Then run again: bash installation.sh (each stack\'s .env is rewritten)') : L('Puis : cd ', 'Then: cd ') + M.dir + ' && docker compose up -d') + '\n';
   }
   {
     const cf = byKey('conffiles'), g0 = G();
@@ -11626,8 +11656,10 @@ function build(){
     // extraServices peut être une fonction : services annexes dépendant de la configuration.
     const exList = typeof a.extraServices === 'function' ? (a.extraServices(cfg) || []) : (a.extraServices || []);
     exList.forEach(ex => {
+      let xl = ex.lines;
+      if (ex.name === 'komodo-periphery' && cfg.manage !== false) { xl = xl.slice(); xl.splice(xl.indexOf('    volumes:') + 1, 0, '      - ' + mgrDir() + ':' + mgrDir()); }
       y += '\n  ' + ex.name + ':\n';
-      y += ex.lines.map(l => l.replace(/\$RESTART/g, g.restart).replace(/\$\{NETWORK\}/g, g.net)).join('\n') + '\n';
+      y += xl.map(l => l.replace(/\$RESTART/g, g.restart).replace(/\$\{NETWORK\}/g, g.net)).join('\n') + '\n';
     });
     svcText[id] = y.slice(y0);
   });
@@ -11646,7 +11678,7 @@ function build(){
       c += '#  ' + targetCompose + tf('gen.stack0', '  -  pile « ') + p.name + tf('gen.stack1', ' »') + '\n';
       c += tf('gen.c.on', '#  Généré le ') + now + '\n';
       c += '#  ' + mine.length + ' service(s)\n#\n';
-      c += tf('gen.c.pileDir', '#  Dossier : ') + dir + '/' + slugs[pi] + tf('gen.c.pileEnv', '   (.env commun : lien vers ../.env)') + '\n';
+      c += tf('gen.c.pileDir', '#  Dossier : ') + dir + '/' + slugs[pi] + tf('gen.c.pileEnv', '   (.env de la pile : écrit par installation.sh, limité à ses variables)') + '\n';
       c += '#    docker compose up -d\n';
       c += '# ═══════════════════════════════════════════════════════════\n\n';
       c += 'networks:\n  ' + g.net + ':\n    name: ' + g.net + '\n';
@@ -11815,7 +11847,6 @@ function build(){
     e += '\n# --- Arcane ---\n';
     e += genHint('openssl rand -hex 32');
     e += 'ARCANE_ENCRYPTION_KEY=' + (state.sel.arcane.enckey || todoTok()) + '\n';
-    e += 'ARCANE_JWT_SECRET=' + (state.sel.arcane.jwtsecret || todoTok()) + '\n';
   }
   if (state.sel.onlyoffice) {
     e += '\n# --- ONLYOFFICE Docs ---\n';
@@ -11926,9 +11957,7 @@ function build(){
     e += 'KOMODO_WEBHOOK_SECRET=' + (state.sel.komodo.webhooksecret || todoTok()) + '\n';
     e += 'KOMODO_JWT_SECRET=' + (state.sel.komodo.jwtsecret || todoTok()) + '\n';
   }
-  if (state.sel.dockhand) {
-    e += '\n# --- Dockhand ---\nDOCKHAND_PASSWORD=' + (state.sel.dockhand.pass || todoTok()) + '\n';
-  }
+
   if (state.sel.beszel) {
     e += '\n# --- Beszel (agent) ---\n' + tf('gen.e.beszel', '# À récupérer dans le hub après avoir ajouté ce système (Add System).\n');
     e += 'BESZEL_KEY=' + (state.sel.beszel.key || todoTok()) + '\n';
@@ -12518,7 +12547,10 @@ function build(){
     (state.os === 'windows' ? tf('gen.k.dropWin', '#  depuis Windows, tes Téléchargements sont dans /mnt/c/Users/<ton_utilisateur>/Downloads') + '\n' : '') +
     (envFile !== '.env' ? 'mv ' + envFile + ' .env\n' : '') +
     'chmod 600 .env\n' +
-    SO.map(x => 'mkdir -p ' + x.slug + ' && mv ' + x.file + ' ' + x.slug + '/' + targetCompose + ' && ln -sf ../.env ' + x.slug + '/.env').join('\n') + '\n' +
+    SO.map(x => 'mkdir -p ' + x.slug + ' && mv ' + x.file + ' ' + x.slug + '/' + targetCompose).join('\n') + '\n' +
+    tf('gen.k.pileEnv', '#  .env de chaque pile : seulement les variables que son compose utilise') + '\n' +
+    'penv(){ k="$(grep -oE \'\\$\\{[A-Za-z_][A-Za-z0-9_]*\' "$1/' + targetCompose + '" | cut -c3- | sort -u | paste -sd\'|\' -)"; grep -E "^($k)=" .env > "$1/.env"; chmod 600 "$1/.env"; }\n' +
+    SO.map(x => 'penv ' + x.slug).join('\n') + '\n' +
     'grep ' + todoTok() + ' .env');
   else add('files', "Déposer les fichiers et protéger les secrets",
     'cd ' + dir + '\n' +
@@ -12744,7 +12776,7 @@ $('#createPileBtn').onclick = () => startSaveCurrentAsPile();
 
 $('#expBtn').onclick = () => {
   const g = G();
-  download('stack-config.json', JSON.stringify({ version: 1, global: g, apps: state.sel, stacks: multiOn() ? state.stacks : undefined }, null, 2));
+  download('stack-config.json', JSON.stringify({ version: 1, os: state.os || undefined, global: g, apps: state.sel, stacks: multiOn() ? state.stacks : undefined }, null, 2));
   toast(t('toast.exported'));
 };
 
@@ -13092,7 +13124,9 @@ function importSelectionJson(txt){
     state.stacks = Array.isArray(d.stacks) ? d.stacks.filter(s => s && Array.isArray(s.ids))
       .map((s, i) => ({ name: String(s.name || '').replace(/[<>"]/g, '').slice(0, 40) || defPileName(i + 1), ids: s.ids.filter(id => state.sel[id]) })) : [];
     state.cur = 0;
+    if (d.os && OS_PATHS[d.os]) { state.os = d.os; if (typeof renderOs === 'function') renderOs(); }
     renderNav(); renderApps(); build();
+    saveSession();
     toast(t('toast.imported'));
   } catch (e) { toast(t('toast.unreadable')); }
 }
@@ -13470,7 +13504,8 @@ if (ghToken) prefetchAllStars();
     }
     const ty = f.type === 'number' ? 'number' : (f.type === 'password' ? 'password' : 'text');
     const val = v == null ? '' : v;
-    return '<div class="xp-ff' + (miss ? ' miss' : '') + '">' + lab + '<div class="xp-in"><input type="' + ty + '" data-ff="' + key + '" value="' + esc(val) + '">'
+    const ph = f.ph ? ' placeholder="' + esc(typeof f.ph === 'function' ? f.ph() : f.ph) + '"' : '';
+    return '<div class="xp-ff' + (miss ? ' miss' : '') + '">' + lab + '<div class="xp-in"><input type="' + ty + '" data-ff="' + key + '" value="' + esc(val) + '"' + ph + '>'
       + (f.gen ? '<button type="button" class="xp-gen" data-genf="' + key + '" title="' + L('Générer', 'Generate') + '">' + L('Générer', 'Generate') + '</button>' : '')
       + (ty === 'password' ? '<button type="button" class="xp-eye" data-eye="1" title="' + L('Afficher', 'Show') + '">👁</button>' : '') + '</div></div>';
   }
@@ -13516,7 +13551,7 @@ if (ghToken) prefetchAllStars();
       h += '<div class="xp-alert ' + (n.classList.contains('err') ? 'err' : 'warn') + '">' + n.innerHTML + '</div>';
     });
     { const dn = dspNotice(); if (dn) h += '<div class="xp-alert info">' + dn + '</div>'; }
-    if (window.__out && window.__out.stacks) h += '<div class="xp-alert info"><strong>' + window.__out.stacks.length + L(' piles</strong>, chacune dans son dossier : ', ' stacks</strong>, each in its own folder: ') + window.__out.stacks.map(x => esc(x.name) + ' → <code>' + esc(stackDir() + '/' + x.slug) + '</code>').join(', ') + L('. Tu télécharges ', '. You download ') + window.__out.stacks.map(x => '<code>' + x.file + '</code>').join(', ') + L(', le .env et un seul installation.sh qui installe tout.', ', the .env and a single installation.sh that installs everything.') + '</div>';
+    if (window.__out && window.__out.stacks) h += '<div class="xp-alert info"><strong>' + window.__out.stacks.length + L(' piles</strong>, chacune dans son dossier : ', ' stacks</strong>, each in its own folder: ') + window.__out.stacks.map(x => esc(x.name) + ' → <code>' + esc(stackDir() + '/' + x.slug) + '</code>').join(', ') + L('. Tu télécharges ', '. You download ') + window.__out.stacks.map(x => '<code>' + x.file + '</code>').join(', ') + L(', le .env et un seul installation.sh qui installe tout. Le script donne à chaque pile son propre .env, limité à ses variables', ', the .env and a single installation.sh that installs everything. The script gives each stack its own .env, limited to its variables') + (arcaneManages() ? L(', et crée <code>' + esc(mgrDir()) + '/.env.global</code> pour Arcane (réglages communs, sans secret)', ', and creates <code>' + esc(mgrDir()) + '/.env.global</code> for Arcane (shared settings, no secret)') : '') + '.</div>';
     { const sn = sockNotice(); if (sn) h += '<div class="xp-alert info">' + sn + '</div>'; }
     if (!keys && !document.querySelector('#notices > .notice.err')) h += '<div class="xp-alert ok">' + L('Tout est cohérent : tu peux télécharger.', 'Everything is consistent: you can download.') + '</div>';
     h += '<div class="xp-next"><button type="button" class="xp-btn dark" id="xpDl">' + L('Télécharger mes 3 fichiers', 'Download my 3 files') + '</button>'
